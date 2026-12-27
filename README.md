@@ -15,6 +15,19 @@ uv sync
 docker compose up -d --wait   # PostgreSQL on localhost:5434
 ```
 
+Run the mock provider, a fake OpenRouter that costs nothing:
+
+```sh
+uv run uvicorn mock_provider.app:app --port 9100
+```
+
+Tell it how to behave. This makes the next request fail and slows down the rest:
+
+```sh
+curl -X PUT localhost:9100/mock/script -H 'Content-Type: application/json' \
+  -d '{"next": [{"error_status": 503}], "default": {"delay_ms": 200}}'
+```
+
 Run the checks:
 
 ```sh

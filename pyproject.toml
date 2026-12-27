@@ -4,11 +4,17 @@ version = "0.1.0"
 description = "An OpenAI-compatible LLM gateway that cuts token costs without hurting answer quality."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "fastapi>=0.168.5",
+    "pydantic>=2.14.4",
+    "uvicorn>=0.58.0",
+]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "mypy",
+    "openai>=3.76.1",
     "pytest",
     "ruff",
 ]
@@ -34,8 +40,9 @@ select = ["E", "F", "I", "B", "UP", "ASYNC", "S"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "mock_provider", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-ra --strict-markers"
