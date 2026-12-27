@@ -1,0 +1,8 @@
+# Gateway settings. Never put a real key in this file, only its hash.
+# Create a key and its hash with: uv run python scripts/new_key.py
+
+tenants:
+  demo:
+    # A list, so a new key can be added before the old one is removed.
+    key_hashes:
+      - "d6112e4c7b8f60eac98e6be2d8bb639e8f6f3f5642d2842de346ff3f543d1412"

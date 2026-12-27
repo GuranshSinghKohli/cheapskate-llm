@@ -15,6 +15,12 @@ uv sync
 docker compose up -d --wait   # PostgreSQL on localhost:5434
 ```
 
+Create your own gateway key. Put the key in `.env` and its hash in `config/gateway.yaml`:
+
+```sh
+uv run python scripts/new_key.py
+```
+
 Run the mock provider, a fake OpenRouter that costs nothing:
 
 ```sh
