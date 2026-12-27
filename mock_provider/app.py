@@ -14,6 +14,7 @@ from typing import Any, Literal
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.types import Receive, Scope, Send
 
 DISCONNECT_POLL_SECONDS = 0.01
 STALL_SECONDS = 3600
@@ -57,6 +58,7 @@ class Script(BaseModel):
 class ReceivedRequest(BaseModel):
     body: str
     authorization: str | None
+    finished: bool = False
     cancelled: bool = False
 
 
@@ -69,13 +71,18 @@ class ConnectionDropped(Exception):
 
 
 async def pause(request: Request, milliseconds: int) -> None:
-    """Sleep, but notice quickly if the client disconnects."""
-    if milliseconds == 0:
-        return
+    """Sleep, but notice quickly if the client disconnects.
+
+    Checks at least once even with no delay. After a disconnect the web server silently
+    discards what we send, so a stream would otherwise race to the end and look finished.
+    """
     deadline = time.monotonic() + milliseconds / 1000
-    while (remaining := deadline - time.monotonic()) > 0:
+    while True:
         if await request.is_disconnected():
             raise ClientGone
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
         await asyncio.sleep(min(remaining, DISCONNECT_POLL_SECONDS))
 
 
@@ -152,14 +159,30 @@ async def stream(
         async for event in stream_events(request, model, behavior):
             yield event
     except ClientGone:
-        received.cancelled = True
         return
-    except (asyncio.CancelledError, GeneratorExit):
-        # The web server noticed the disconnect before we did.
-        received.cancelled = True
+    except ConnectionDropped:
+        received.finished = True
         raise
+    received.finished = True
     if behavior.stream_failure is None:
         yield "data: [DONE]\n\n"
+
+
+class TrackedStream(StreamingResponse):
+    """Marks the request as cancelled if the client leaves before the end.
+
+    This can't be done in stream(), which is paused and unaware while data is being sent.
+    """
+
+    def __init__(self, events: AsyncIterator[str], received: ReceivedRequest) -> None:
+        super().__init__(events, media_type="text/event-stream")
+        self.received = received
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.received.cancelled = not self.received.finished
 
 
 def create_app() -> FastAPI:
@@ -195,6 +218,7 @@ def create_app() -> FastAPI:
             return Response(status_code=499)
 
         if behavior.error_status is not None:
+            received.finished = True
             headers = {}
             if behavior.retry_after_seconds is not None:
                 headers["Retry-After"] = str(behavior.retry_after_seconds)
@@ -202,8 +226,8 @@ def create_app() -> FastAPI:
             return JSONResponse({"error": error}, behavior.error_status, headers)
 
         if body.get("stream"):
-            events = stream(request, model, behavior, received)
-            return StreamingResponse(events, media_type="text/event-stream")
+            return TrackedStream(stream(request, model, behavior, received), received)
+        received.finished = True
         return JSONResponse(completion(model, behavior))
 
     return app

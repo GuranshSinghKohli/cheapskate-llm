@@ -5,6 +5,7 @@ description = "An OpenAI-compatible LLM gateway that cuts token costs without hu
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "anyio>=4.16.0",
     "fastapi>=0.168.5",
     "httpx>=0.29.0",
     "pydantic>=2.14.4",
