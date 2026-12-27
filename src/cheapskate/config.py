@@ -56,10 +56,18 @@ class Retries(StrictModel):
     max_delay_seconds: float = Field(default=8, ge=0)
 
 
+class CircuitBreakerSettings(StrictModel):
+    failure_threshold: int = Field(default=5, ge=1)  # Failures in a row.
+    open_seconds: float = Field(default=30, gt=0)
+
+
 class Settings(StrictModel):
     mock_url: LocalUrl
     timeouts: Timeouts = Timeouts()
     retries: Retries = Retries()
+    circuit_breaker: CircuitBreakerSettings = CircuitBreakerSettings()
+    # Off by default, because a different model could give worse answers.
+    fallback_model: str | None = Field(default=None, min_length=1)
     tenants: dict[TenantName, Tenant] = Field(min_length=1)
 
     @model_validator(mode="after")

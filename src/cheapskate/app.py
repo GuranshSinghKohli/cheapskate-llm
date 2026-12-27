@@ -13,6 +13,7 @@ from cheapskate.auth import tenants_by_key_hash
 from cheapskate.chat import Gateway, router
 from cheapskate.config import Settings, load_settings
 from cheapskate.errors import install_error_handlers
+from cheapskate.resilience import ResilientCaller
 from cheapskate.upstream import create_client
 
 CONFIG_PATH = Path("config/gateway.yaml")
@@ -24,7 +25,10 @@ def create_app(settings: Settings) -> FastAPI:
         # One shared client keeps connections open, so requests skip the setup cost.
         async with create_client(str(settings.mock_url), settings.timeouts) as http:
             app.state.gateway = Gateway(
-                settings=settings, tenants=tenants_by_key_hash(settings), http=http
+                settings=settings,
+                tenants=tenants_by_key_hash(settings),
+                http=http,
+                caller=ResilientCaller(settings),
             )
             yield
 

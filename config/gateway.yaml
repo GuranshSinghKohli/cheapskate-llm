@@ -14,6 +14,15 @@ retries:
   base_delay_seconds: 0.5 # Doubles after each retry, with random jitter.
   max_delay_seconds: 8
 
+# After this many failures in a row, stop calling a model for a while.
+circuit_breaker:
+  failure_threshold: 5
+  open_seconds: 30
+
+# A model to use when the requested one keeps failing. Off by default, because a
+# different model could give worse answers.
+fallback_model: null
+
 tenants:
   demo:
     # A list, so a new key can be added before the old one is removed.

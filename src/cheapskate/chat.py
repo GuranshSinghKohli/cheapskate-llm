@@ -3,6 +3,7 @@
 import asyncio
 import json
 from dataclasses import dataclass
+from functools import partial
 
 import httpx
 from fastapi import APIRouter, Request, Response
@@ -11,7 +12,7 @@ from cheapskate.auth import authenticate
 from cheapskate.config import Settings
 from cheapskate.disconnect import cancel_on_disconnect
 from cheapskate.errors import GatewayError
-from cheapskate.resilience import call_with_retries
+from cheapskate.resilience import ResilientCaller
 from cheapskate.upstream import ForwardedStream, open_stream, send
 
 router = APIRouter()
@@ -24,9 +25,18 @@ class Gateway:
     settings: Settings
     tenants: dict[str, str]  # key hash -> tenant name
     http: httpx.AsyncClient
+    caller: ResilientCaller
 
 
-def wants_stream(body: bytes) -> bool:
+@dataclass(frozen=True)
+class ChatRequest:
+    """The only parts of a request that the gateway looks at."""
+
+    model: str
+    stream: bool
+
+
+def read_request(body: bytes) -> ChatRequest:
     """Check only what the gateway relies on. The provider checks everything else."""
     try:
         request = json.loads(body)
@@ -43,7 +53,7 @@ def wants_stream(body: bytes) -> bool:
         raise GatewayError(
             400, "'model' must be a non-empty string.", type="invalid_request_error", param="model"
         )
-    return request.get("stream") is True
+    return ChatRequest(model=model, stream=request.get("stream") is True)
 
 
 @router.post("/v1/chat/completions")
@@ -51,14 +61,15 @@ async def chat_completions(request: Request) -> Response:
     gateway: Gateway = request.app.state.gateway
     authenticate(request.headers.get("authorization"), gateway.tenants)
     body = await request.body()
-    retries = gateway.settings.retries
+    chat = read_request(body)
     deadline = asyncio.get_running_loop().time() + gateway.settings.timeouts.total_seconds
-    if wants_stream(body):
+    if chat.stream:
+        start_stream = partial(open_stream, gateway.http)
         upstream = await cancel_on_disconnect(
-            request, call_with_retries(lambda: open_stream(gateway.http, body), retries, deadline)
+            request, gateway.caller.call(start_stream, chat.model, body, deadline)
         )
         return ForwardedStream(upstream, deadline)
     response = await cancel_on_disconnect(
-        request, call_with_retries(lambda: send(gateway.http, body), retries, deadline)
+        request, gateway.caller.call(partial(send, gateway.http), chat.model, body, deadline)
     )
     return Response(response.content, media_type=response.headers.get("content-type"))

@@ -1,11 +1,55 @@
-"""Retries failed provider calls, within limits."""
+"""Handles failed provider calls: limited retries, then an optional fallback model."""
 
 import asyncio
+import json
 import random
 from collections.abc import Awaitable, Callable
 
-from cheapskate.config import Retries
+from cheapskate.circuit_breaker import CircuitBreaker, CircuitOpenError
+from cheapskate.config import Retries, Settings
 from cheapskate.errors import GatewayError
+
+
+class ResilientCaller:
+    """Makes provider calls. Shared by every request, so they all see the same circuits."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.retries = settings.retries
+        self.fallback_model = settings.fallback_model
+        self.breaker = CircuitBreaker(settings.circuit_breaker)
+
+    async def call[T](
+        self, call: Callable[[bytes], Awaitable[T]], model: str, body: bytes, deadline: float
+    ) -> T:
+        """Try the requested model, then the fallback if there is one."""
+        try:
+            return await self.call_model(call, model, body, deadline)
+        except GatewayError as error:
+            # Don't bother with errors like 400: another model wouldn't fix the request.
+            fallback_could_help = error.retryable or isinstance(error, CircuitOpenError)
+            fallback = self.fallback_model
+            if fallback is None or fallback == model or not fallback_could_help:
+                raise
+            try:
+                fallback_body = replace_model(body, fallback)
+                return await self.call_model(call, fallback, fallback_body, deadline)
+            except GatewayError:
+                # Report the problem with the model the client actually asked for.
+                raise error from None
+
+    async def call_model[T](
+        self, call: Callable[[bytes], Awaitable[T]], model: str, body: bytes, deadline: float
+    ) -> T:
+        async def attempt() -> T:
+            with self.breaker.watch(model):
+                return await call(body)
+
+        return await call_with_retries(attempt, self.retries, deadline)
+
+
+def replace_model(body: bytes, model: str) -> bytes:
+    """The only case where the gateway changes a request."""
+    return json.dumps({**json.loads(body), "model": model}).encode()
 
 
 def backoff_seconds(retry_number: int, retries: Retries) -> float:

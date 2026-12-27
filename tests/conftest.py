@@ -17,10 +17,12 @@ from pydantic import HttpUrl
 
 from cheapskate.app import create_app as create_gateway
 from cheapskate.auth import generate_key, hash_key
-from cheapskate.config import Retries, Settings, Tenant, Timeouts
+from cheapskate.config import CircuitBreakerSettings, Retries, Settings, Tenant, Timeouts
 from mock_provider.app import create_app as create_mock
 
 FAST_RETRIES = Retries(max_retries=2, base_delay_seconds=0.01, max_delay_seconds=0.05)
+# Tests share a gateway, so failures in one test must not pause calls in the next.
+BREAKER_OFF = CircuitBreakerSettings(failure_threshold=1_000_000)
 
 
 def wait_until(condition: Callable[[], bool], timeout: float = 5.0) -> None:
@@ -104,12 +106,16 @@ def run_gateway(
     upstream_url: str,
     timeouts: Timeouts = Timeouts(),  # noqa: B008 - settings can't be modified
     retries: Retries = FAST_RETRIES,
+    circuit_breaker: CircuitBreakerSettings = BREAKER_OFF,
+    fallback_model: str | None = None,
 ) -> Iterator[GatewayServer]:
     key = generate_key()
     settings = Settings(
         mock_url=HttpUrl(upstream_url),
         timeouts=timeouts,
         retries=retries,
+        circuit_breaker=circuit_breaker,
+        fallback_model=fallback_model,
         tenants={"demo": Tenant(key_hashes=[hash_key(key)])},
     )
     with run_server(create_gateway(settings)) as url:
