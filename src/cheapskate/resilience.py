@@ -4,24 +4,30 @@ import asyncio
 import json
 import random
 from collections.abc import Awaitable, Callable
+from decimal import Decimal
 
 from cheapskate.circuit_breaker import CircuitBreaker, CircuitOpenError
 from cheapskate.config import Retries, Settings
 from cheapskate.errors import GatewayError
+from cheapskate.spending import Charge, SpendingCap
 
 
 class ResilientCaller:
-    """Makes provider calls. Shared by every request, so they all see the same circuits."""
+    """Makes provider calls. Shared by every request, so they share circuits and the cap."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, cap: SpendingCap) -> None:
         self.retries = settings.retries
         self.fallback_model = settings.fallback_model
         self.breaker = CircuitBreaker(settings.circuit_breaker)
+        self.cap = cap
 
     async def call[T](
         self, call: Callable[[bytes], Awaitable[T]], model: str, body: bytes, deadline: float
-    ) -> T:
-        """Try the requested model, then the fallback if there is one."""
+    ) -> tuple[T, Charge]:
+        """Try the requested model, then the fallback if there is one.
+
+        The caller must settle the charge once it knows what the answer cost.
+        """
         try:
             return await self.call_model(call, model, body, deadline)
         except GatewayError as error:
@@ -39,10 +45,19 @@ class ResilientCaller:
 
     async def call_model[T](
         self, call: Callable[[bytes], Awaitable[T]], model: str, body: bytes, deadline: float
-    ) -> T:
-        async def attempt() -> T:
+    ) -> tuple[T, Charge]:
+        async def attempt() -> tuple[T, Charge]:
+            # Every provider call passes through here, including retries and fallbacks.
+            # Check outside the breaker: hitting the cap says nothing about the model.
+            self.cap.check()
             with self.breaker.watch(model):
-                return await call(body)
+                charge = self.cap.start_charge()
+                try:
+                    return await call(body), charge
+                except GatewayError as error:
+                    if not error.may_be_charged:
+                        charge.settle(Decimal(0))
+                    raise
 
         return await call_with_retries(attempt, self.retries, deadline)
 

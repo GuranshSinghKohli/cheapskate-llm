@@ -15,7 +15,6 @@ from cheapskate.config import Timeouts
 from cheapskate.request_log import RequestLog, RequestRecord, clean_name
 from cheapskate.usage import Usage
 from tests.conftest import (
-    PRICES,
     GatewayServer,
     MemoryStore,
     MockProvider,
@@ -187,7 +186,7 @@ def test_a_logging_failure_does_not_affect_requests(
 
 def test_warnings_do_not_contain_row_values(caplog: pytest.LogCaptureFixture) -> None:
     async def run() -> None:
-        async with RequestLog(BrokenStore(), PRICES) as log:
+        async with RequestLog(BrokenStore()) as log:
             log.start("demo", "test/model", "mock").finish("ok")
 
     asyncio.run(run())
@@ -203,7 +202,7 @@ def test_a_full_queue_drops_records_instead_of_waiting(
     monkeypatch.setattr(request_log, "SHUTDOWN_SECONDS", 0.1)
 
     async def run() -> int:
-        async with RequestLog(StuckStore(), PRICES) as log:
+        async with RequestLog(StuckStore()) as log:
             for _ in range(15):
                 log.start("demo", "test/model", "mock").finish("ok")
             return log.dropped
@@ -216,7 +215,7 @@ def test_queued_records_are_saved_at_shutdown() -> None:
     store = MemoryStore()
 
     async def run() -> None:
-        async with RequestLog(store, PRICES) as log:
+        async with RequestLog(store) as log:
             for _ in range(1200):
                 log.start("demo", "test/model", "mock").finish("ok", Usage("test/model", 1, 1))
 

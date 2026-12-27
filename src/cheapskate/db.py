@@ -3,8 +3,6 @@
 from collections.abc import Sequence
 from dataclasses import asdict
 
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import (
     ARRAY,
     URL,
@@ -22,6 +20,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from cheapskate.config import Secrets
 from cheapskate.request_log import RequestRecord
 
 metadata = MetaData()
@@ -47,20 +46,12 @@ requests = Table(
 )
 
 
-class DatabaseSecrets(BaseSettings):
-    """Read from environment variables, or from .env."""
-
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
-
-    postgres_password: SecretStr = SecretStr("cheapskate")
-
-
 def database_url(database: str = "cheapskate") -> URL:
     """The container from docker-compose.yml."""
     return URL.create(
         "postgresql+asyncpg",
         username="cheapskate",
-        password=DatabaseSecrets().postgres_password.get_secret_value(),
+        password=Secrets().postgres_password.get_secret_value(),
         host="127.0.0.1",
         port=5434,
         database=database,

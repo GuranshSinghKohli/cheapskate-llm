@@ -14,7 +14,7 @@ import openai
 import pytest
 import uvicorn
 from fastapi import FastAPI
-from pydantic import HttpUrl
+from pydantic import HttpUrl, SecretStr
 
 from cheapskate.app import create_app as create_gateway
 from cheapskate.auth import generate_key, hash_key
@@ -24,6 +24,7 @@ from cheapskate.request_log import RecordStore, RequestRecord
 from mock_provider.app import create_app as create_mock
 
 FAST_RETRIES = Retries(max_retries=2, base_delay_seconds=0.01, max_delay_seconds=0.05)
+OPENROUTER_KEY = "sk-or-fake-key-for-tests"
 PRICES = PriceList(
     version="test", models={"test/model": ModelPrice(input=Decimal(1), output=Decimal(2))}
 )
@@ -102,12 +103,13 @@ class MemoryStore:
 
 
 class GatewayServer:
-    """A running gateway, plus a key that works on it."""
+    """A running gateway, plus keys for two tenants, "demo" and "other"."""
 
-    def __init__(self, url: str, key: str) -> None:
+    def __init__(self, url: str, key: str, other_key: str) -> None:
         self.url = url
         self.base_url = f"{url}/v1"
         self.key = key
+        self.other_key = other_key
 
     def sdk(self) -> openai.OpenAI:
         return openai.OpenAI(base_url=self.base_url, api_key=self.key, max_retries=0)
@@ -128,18 +130,28 @@ def run_gateway(
     circuit_breaker: CircuitBreakerSettings = BREAKER_OFF,
     fallback_model: str | None = None,
     store: RecordStore | None = None,
+    live_cap: str | None = None,
 ) -> Iterator[GatewayServer]:
-    key = generate_key()
+    """With `live_cap`, the gateway believes that the mock is OpenRouter."""
+    key, other_key = generate_key(), generate_key()
     settings = Settings(
+        upstream="openrouter" if live_cap else "mock",
         mock_url=HttpUrl(upstream_url),
+        run_spend_cap_usd=Decimal(live_cap or 0),
         timeouts=timeouts,
         retries=retries,
         circuit_breaker=circuit_breaker,
         fallback_model=fallback_model,
-        tenants={"demo": Tenant(key_hashes=[hash_key(key)])},
+        tenants={
+            "demo": Tenant(key_hashes=[hash_key(key)]),
+            "other": Tenant(key_hashes=[hash_key(other_key)]),
+        },
     )
-    with run_server(create_gateway(settings, PRICES, store or MemoryStore())) as url:
-        yield GatewayServer(url, key)
+    app = create_gateway(
+        settings, PRICES, store or MemoryStore(), SecretStr(OPENROUTER_KEY), upstream_url
+    )
+    with run_server(app) as url:
+        yield GatewayServer(url, key, other_key)
 
 
 @pytest.fixture(scope="session")

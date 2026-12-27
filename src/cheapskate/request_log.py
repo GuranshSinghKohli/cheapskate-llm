@@ -14,7 +14,6 @@ from decimal import Decimal
 from typing import Protocol, Self
 from uuid import UUID, uuid4
 
-from cheapskate.pricing import PriceList, cost_of
 from cheapskate.usage import Usage
 
 logger = logging.getLogger(__name__)
@@ -53,9 +52,8 @@ class RecordStore(Protocol):
 class RequestLog:
     """Use as `async with`, so that queued records are saved at shutdown."""
 
-    def __init__(self, store: RecordStore, prices: PriceList) -> None:
+    def __init__(self, store: RecordStore) -> None:
         self.store = store
-        self.prices = prices
         self.queue: asyncio.Queue[RequestRecord] = asyncio.Queue(MAX_QUEUED)
         self.dropped = 0
 
@@ -112,7 +110,7 @@ class PendingRecord:
         self.created_at = datetime.now(UTC)
         self.started = time.perf_counter()
 
-    def finish(self, status: str, usage: Usage | None = None) -> None:
+    def finish(self, status: str, usage: Usage | None = None, cost: Decimal | None = None) -> None:
         latency_ms = (time.perf_counter() - self.started) * 1000
         usage = usage or Usage()
         try:
@@ -127,8 +125,7 @@ class PendingRecord:
                     tokens_in=usage.tokens_in,
                     tokens_out=usage.tokens_out,
                     cached_tokens=usage.cached_tokens,
-                    # Without a model there was no answer, so there is nothing to price.
-                    cost_usd=cost_of(usage, self.log.prices) if usage.model else None,
+                    cost_usd=cost,
                     latency_ms=latency_ms,
                     status=status,
                 )

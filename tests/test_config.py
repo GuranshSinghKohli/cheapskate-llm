@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -26,8 +27,19 @@ def test_loads_tenants(tmp_path: Path) -> None:
     assert settings.tenants["b"].key_hashes == [HASH_B]
 
 
-def test_committed_config_is_valid() -> None:
-    assert "demo" in load_settings(REPO_ROOT / "config" / "gateway.yaml").tenants
+def test_committed_config_uses_the_free_mock_and_a_cap() -> None:
+    settings = load_settings(REPO_ROOT / "config" / "gateway.yaml")
+
+    assert "demo" in settings.tenants
+    assert settings.upstream == "mock"
+    assert settings.run_spend_cap_usd == Decimal("1.50")
+
+
+def test_mock_and_a_cap_are_the_defaults(tmp_path: Path) -> None:
+    settings = load_settings(write(tmp_path, f"tenants: {{a: {{key_hashes: ['{HASH_A}']}}}}"))
+
+    assert settings.upstream == "mock"
+    assert settings.run_spend_cap_usd == Decimal("1.50")
 
 
 @pytest.mark.parametrize(

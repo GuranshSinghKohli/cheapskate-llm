@@ -42,6 +42,8 @@ class Behavior(BaseModel):
     # Fail before sending anything.
     error_status: int | None = Field(default=None, ge=400, le=599)
     retry_after_seconds: int | None = Field(default=None, ge=0)
+    # Send status 200 with only an error inside, as OpenRouter does for late failures.
+    error_in_body: int | None = Field(default=None, ge=400, le=599)
 
     # Fail partway through a stream.
     stream_failure: Literal["error_event", "drop", "stall"] | None = None
@@ -233,6 +235,9 @@ def create_app() -> FastAPI:
         if body.get("stream"):
             return TrackedStream(stream(request, model, behavior, received), received)
         received.finished = True
+        if behavior.error_in_body is not None:
+            error = {"code": behavior.error_in_body, "message": "Mock provider failed late"}
+            return JSONResponse({"id": "gen-mock", "error": error})
         return JSONResponse(completion(model, behavior))
 
     return app

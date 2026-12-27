@@ -1,8 +1,13 @@
 # Gateway settings. Never put a real key in this file, only its hash.
 # Create a key and its hash with: uv run python scripts/new_key.py
 
-# Where requests go. Only the local mock provider is supported so far.
+# Where requests go: "mock" is free, "openrouter" costs real money.
+upstream: mock
 mock_url: http://127.0.0.1:9100/v1
+
+# Stop calling OpenRouter once this run has cost this much, across all tenants.
+# Restarting the gateway resets the total.
+run_spend_cap_usd: "1.50"
 
 timeouts:
   connect_seconds: 5

@@ -89,6 +89,6 @@ def as_count(value: Any) -> int | None:
 
 
 def as_cost(value: Any) -> Decimal | None:
-    if isinstance(value, bool) or not isinstance(value, int | Decimal) or value < 0:
-        return None
-    return Decimal(value)
+    is_number = isinstance(value, int | Decimal) and not isinstance(value, bool)
+    # No single call costs a million dollars, and absurd numbers can break later sums.
+    return Decimal(value) if is_number and 0 <= value < 1_000_000 else None

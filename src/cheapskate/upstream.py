@@ -10,25 +10,32 @@ from dataclasses import dataclass
 import anyio
 import httpx
 from fastapi.responses import StreamingResponse
+from pydantic import SecretStr
 from starlette.types import Receive, Scope, Send
 
 from cheapskate.config import Timeouts
 from cheapskate.errors import GatewayError
 from cheapskate.resilience import total_timeout_error
-from cheapskate.usage import StreamUsageReader, Usage
+from cheapskate.usage import StreamUsageReader, Usage, as_dict, is_error
 
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
 LIMITS = httpx.Limits(max_connections=1000, max_keepalive_connections=100)
 RETRYABLE_STATUSES = {408, 429, 500, 502, 503, 504}
 # Extra time for a slow client to read the timeout error before we hang up.
 SLOW_CLIENT_GRACE_SECONDS = 1.0
 
 
-def create_client(base_url: str, timeouts: Timeouts) -> httpx.AsyncClient:
+def create_client(
+    base_url: str, timeouts: Timeouts, key: SecretStr | None = None
+) -> httpx.AsyncClient:
+    headers = {"Authorization": f"Bearer {key.get_secret_value()}"} if key else {}
     timeout = httpx.Timeout(
         timeouts.idle_seconds, connect=timeouts.connect_seconds, pool=timeouts.connect_seconds
     )
     # trust_env=False: ignore proxy settings and saved logins from the machine we run on.
-    return httpx.AsyncClient(base_url=base_url, timeout=timeout, limits=LIMITS, trust_env=False)
+    return httpx.AsyncClient(
+        base_url=base_url, headers=headers, timeout=timeout, limits=LIMITS, trust_env=False
+    )
 
 
 def build_request(client: httpx.AsyncClient, body: bytes) -> httpx.Request:
@@ -50,7 +57,13 @@ async def send(client: httpx.AsyncClient, body: bytes) -> httpx.Response:
     with clean_errors():
         response = await client.send(build_request(client, body))
     if response.is_error:
-        raise error_from_upstream(response)
+        raise error_from_upstream(response, response.status_code)
+    # OpenRouter sends the 200 before the model has answered. If the model then fails, the
+    # body holds only an error, so the status alone can't be trusted.
+    if b'"error"' in response.content and is_error(response.content):
+        error = error_from_upstream(response, status_in_body(response))
+        error.may_be_charged = True
+        raise error
     return response
 
 
@@ -74,7 +87,7 @@ async def open_stream(client: httpx.AsyncClient, body: bytes) -> UpstreamStream:
         try:
             if response.is_error:
                 await response.aread()
-                raise error_from_upstream(response)
+                raise error_from_upstream(response, response.status_code)
             chunks = response.aiter_bytes()
             first_chunk = await anext(chunks, None)
             if first_chunk is None:
@@ -162,6 +175,7 @@ def clean_errors() -> Iterator[None]:
             type="upstream_error",
             code="upstream_timeout",
             retryable=True,
+            may_be_charged=True,
         ) from exc
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
         # The provider never received the request.
@@ -179,12 +193,12 @@ def clean_errors() -> Iterator[None]:
             type="upstream_error",
             code="upstream_connection_lost",
             retryable=True,
+            may_be_charged=True,
         ) from exc
 
 
-def error_from_upstream(response: httpx.Response) -> GatewayError:
+def error_from_upstream(response: httpx.Response, status: int) -> GatewayError:
     """Convert a provider error into OpenAI's format."""
-    status = response.status_code
     if status in (401, 402):
         # The gateway's own key or credit is the problem. Passing on a 401 would make
         # the client think its gateway key is wrong.
@@ -202,7 +216,7 @@ def error_from_upstream(response: httpx.Response) -> GatewayError:
         error_type = "upstream_error"
     return GatewayError(
         status,
-        upstream_message(response),
+        upstream_message(response, status),
         type=error_type,
         code=str(status),
         retryable=status in RETRYABLE_STATUSES,
@@ -210,11 +224,16 @@ def error_from_upstream(response: httpx.Response) -> GatewayError:
     )
 
 
-def upstream_message(response: httpx.Response) -> str:
+def status_in_body(response: httpx.Response) -> int:
+    code = as_dict(as_dict(response.json()).get("error")).get("code")
+    return code if isinstance(code, int) and 400 <= code <= 599 else 502
+
+
+def upstream_message(response: httpx.Response, status: int) -> str:
     try:
         return str(response.json()["error"]["message"])
     except (json.JSONDecodeError, UnicodeDecodeError, KeyError, TypeError):
-        return f"The model provider returned an error ({response.status_code})."
+        return f"The model provider returned an error ({status})."
 
 
 def retry_after_seconds(response: httpx.Response) -> float | None:

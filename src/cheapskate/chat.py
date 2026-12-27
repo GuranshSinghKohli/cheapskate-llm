@@ -12,10 +12,12 @@ from cheapskate.auth import authenticate
 from cheapskate.config import Settings
 from cheapskate.disconnect import cancel_on_disconnect
 from cheapskate.errors import GatewayError
+from cheapskate.pricing import PriceList, cost_of
 from cheapskate.request_log import PendingRecord, RequestLog
 from cheapskate.resilience import ResilientCaller
+from cheapskate.spending import Charge
 from cheapskate.upstream import ForwardedStream, open_stream, send
-from cheapskate.usage import read_usage
+from cheapskate.usage import Usage, read_usage
 
 router = APIRouter()
 
@@ -25,6 +27,7 @@ class Gateway:
     """What a request needs. Created once at startup and shared by every request."""
 
     settings: Settings
+    prices: PriceList
     tenants: dict[str, str]  # key hash -> tenant name
     http: httpx.AsyncClient
     caller: ResilientCaller
@@ -65,7 +68,7 @@ async def chat_completions(request: Request) -> Response:
     tenant = authenticate(request.headers.get("authorization"), gateway.tenants)
     body = await request.body()
     chat = read_request(body)
-    record = gateway.request_log.start(tenant, chat.model, upstream="mock")
+    record = gateway.request_log.start(tenant, chat.model, gateway.settings.upstream)
     try:
         return await answer(gateway, request, chat, body, record)
     except GatewayError as error:
@@ -82,12 +85,22 @@ async def answer(
     deadline = asyncio.get_running_loop().time() + gateway.settings.timeouts.total_seconds
     if chat.stream:
         start_stream = partial(open_stream, gateway.http)
-        upstream = await cancel_on_disconnect(
+        upstream, charge = await cancel_on_disconnect(
             request, gateway.caller.call(start_stream, chat.model, body, deadline)
         )
-        return ForwardedStream(upstream, deadline, on_finish=record.finish)
-    response = await cancel_on_disconnect(
+        return ForwardedStream(upstream, deadline, partial(finish, gateway, record, charge))
+    response, charge = await cancel_on_disconnect(
         request, gateway.caller.call(partial(send, gateway.http), chat.model, body, deadline)
     )
-    record.finish("ok", read_usage(response.content))
+    finish(gateway, record, charge, "ok", read_usage(response.content))
     return Response(response.content, media_type=response.headers.get("content-type"))
+
+
+def finish(
+    gateway: Gateway, record: PendingRecord, charge: Charge, status: str, usage: Usage
+) -> None:
+    """Count what an answer cost towards the cap, and log it."""
+    # Without a model name there is nothing to price.
+    cost = cost_of(usage, gateway.prices) if usage.model else None
+    charge.settle(cost)
+    record.finish(status, usage, cost)

@@ -18,10 +18,12 @@ class GatewayError(Exception):
         param: str | None = None,
         retryable: bool = False,
         retry_after: float | None = None,
+        may_be_charged: bool = False,
     ) -> None:
         super().__init__(message)
         self.retryable = retryable
         self.retry_after = retry_after
+        self.may_be_charged = may_be_charged  # The provider may bill us despite the failure.
         self.client_may_retry = False
         self.status = status
         self.message = message

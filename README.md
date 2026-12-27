@@ -3,7 +3,7 @@
 An OpenAI-compatible LLM gateway that cuts token costs. Each cost-saving strategy
 stays off until an evaluation shows it doesn't hurt answer quality.
 
-**Status:** week 1, in progress. Requests go only to a local mock provider so far. See [the plan](docs/plan.md).
+**Status:** week 1, in progress. Requests go to a free local mock provider unless you turn on live calls. See [the plan](docs/plan.md).
 
 ## Development
 
@@ -49,7 +49,17 @@ curl -X PUT localhost:9100/mock/script -H 'Content-Type: application/json' \
   -d '{"next": [{"error_status": 503}], "default": {"delay_ms": 200}}'
 ```
 
-Run the checks:
+### Live calls
+
+These cost real money and are off by default. To turn them on, put `OPENROUTER_API_KEY` in
+`.env`, set `upstream: openrouter` in `config/gateway.yaml` and restart the gateway.
+
+The gateway stops making live calls once they have cost `run_spend_cap_usd` ($1.50 by default),
+added up across all tenants since it started. Calls already running can go slightly over, and a
+call whose cost is unknown counts as $0.01. Set a credit limit on the OpenRouter key as well.
+Run a single gateway process, because each process would have its own cap.
+
+### Checks
 
 ```sh
 uv run ruff check .

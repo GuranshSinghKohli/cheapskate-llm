@@ -1,7 +1,8 @@
-"""Loads and checks config/gateway.yaml."""
+"""Loads and checks config/gateway.yaml, and reads secrets from .env."""
 
+from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 import yaml
 from pydantic import (
@@ -10,9 +11,11 @@ from pydantic import (
     ConfigDict,
     Field,
     HttpUrl,
+    SecretStr,
     StringConstraints,
     model_validator,
 )
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Tenant names become folder names for recordings, so allow only safe characters.
 TenantName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]*$")]
@@ -27,6 +30,15 @@ def must_be_local(url: HttpUrl) -> HttpUrl:
 
 
 LocalUrl = Annotated[HttpUrl, AfterValidator(must_be_local)]
+
+
+class Secrets(BaseSettings):
+    """Read from environment variables, or from .env."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
+
+    postgres_password: SecretStr = SecretStr("cheapskate")
+    openrouter_api_key: SecretStr = SecretStr("")
 
 
 class StrictModel(BaseModel):
@@ -62,7 +74,11 @@ class CircuitBreakerSettings(StrictModel):
 
 
 class Settings(StrictModel):
+    # "openrouter" costs real money, so it has to be chosen on purpose.
+    upstream: Literal["mock", "openrouter"] = "mock"
     mock_url: LocalUrl
+    # Live calls stop once they have cost this much. Doesn't apply to the mock.
+    run_spend_cap_usd: Decimal = Field(default=Decimal("1.50"), ge=0)
     timeouts: Timeouts = Timeouts()
     retries: Retries = Retries()
     circuit_breaker: CircuitBreakerSettings = CircuitBreakerSettings()
