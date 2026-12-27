@@ -7,7 +7,8 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from decimal import Decimal
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
 import httpx
 import openai
@@ -114,11 +115,16 @@ class GatewayServer:
     def sdk(self) -> openai.OpenAI:
         return openai.OpenAI(base_url=self.base_url, api_key=self.key, max_retries=0)
 
-    def post(self, body: bytes, key: str | None = None) -> httpx.Response:
+    def post(
+        self, body: bytes, key: str | None = None, sample: str | None = None
+    ) -> httpx.Response:
+        headers = {"Authorization": f"Bearer {key or self.key}"}
+        if sample is not None:
+            headers["X-Cheapskate-Sample"] = sample
         return httpx.post(
             f"{self.base_url}/chat/completions",
             content=body,
-            headers={"Authorization": f"Bearer {key or self.key}"},
+            headers=headers,
         )
 
 
@@ -131,6 +137,8 @@ def run_gateway(
     fallback_model: str | None = None,
     store: RecordStore | None = None,
     live_cap: str | None = None,
+    recordings: Literal["record", "replay"] | None = None,
+    recordings_folder: Path = Path("/nonexistent"),
 ) -> Iterator[GatewayServer]:
     """With `live_cap`, the gateway believes that the mock is OpenRouter."""
     key, other_key = generate_key(), generate_key()
@@ -138,6 +146,7 @@ def run_gateway(
         upstream="openrouter" if live_cap else "mock",
         mock_url=HttpUrl(upstream_url),
         run_spend_cap_usd=Decimal(live_cap or 0),
+        recordings=recordings,
         timeouts=timeouts,
         retries=retries,
         circuit_breaker=circuit_breaker,
@@ -148,7 +157,12 @@ def run_gateway(
         },
     )
     app = create_gateway(
-        settings, PRICES, store or MemoryStore(), SecretStr(OPENROUTER_KEY), upstream_url
+        settings,
+        PRICES,
+        store or MemoryStore(),
+        SecretStr(OPENROUTER_KEY),
+        upstream_url,
+        recordings_folder,
     )
     with run_server(app) as url:
         yield GatewayServer(url, key, other_key)

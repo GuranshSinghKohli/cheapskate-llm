@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 CONFIG_PATH = Path("config/gateway.yaml")
 PRICES_PATH = Path("config/prices.yaml")
+RECORDINGS_FOLDER = Path("recordings")
 
 
 def create_app(
@@ -34,8 +35,15 @@ def create_app(
     store: RecordStore,
     openrouter_key: SecretStr = SecretStr(""),  # noqa: B008 - can't be modified
     openrouter_url: str = OPENROUTER_URL,
+    recordings_folder: Path = RECORDINGS_FOLDER,
 ) -> FastAPI:
-    if settings.upstream == "openrouter":
+    recordings_folder = recordings_folder / settings.upstream
+    if settings.recordings == "record":
+        # Fail now if the disk isn't writable, not after paying for an answer.
+        recordings_folder.mkdir(parents=True, exist_ok=True)
+
+    # In replay mode the gateway isn't even given OpenRouter's address or key.
+    if settings.upstream == "openrouter" and settings.recordings != "replay":
         if not openrouter_key.get_secret_value():
             raise ValueError("Set OPENROUTER_API_KEY in .env, or use 'upstream: mock'")
         logger.warning("Live calls are ON, up to $%s this run", settings.run_spend_cap_usd)
@@ -59,6 +67,7 @@ def create_app(
                 http=http,
                 caller=ResilientCaller(settings, cap),
                 request_log=request_log,
+                recordings_folder=recordings_folder,
             )
             yield
 

@@ -12,7 +12,7 @@ These replace the original plan where they differ.
 
 | Topic | Decision |
 | --- | --- |
-| Recordings | Files on disk, git-ignored and separated by tenant. Originally a PostgreSQL table. |
+| Recordings | Files on disk, git-ignored and separated by upstream and tenant. Matched on the exact request bytes. The fallback model must be off while recording. Originally a PostgreSQL table. |
 | Spending cap | $1.50 across all tenants, from gateway start to stop. Restarting resets it. A call with an unknown cost counts as $0.01 towards the cap, but stays null in the log. Originally per app. |
 | Request log | One extra column, `upstream` (mock, openrouter or replay), so mock costs never mix with real spend. |
 | Config | A plan "app" is a "tenant". Strategy settings are added when each strategy is built. |

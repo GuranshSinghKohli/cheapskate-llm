@@ -79,12 +79,20 @@ class Settings(StrictModel):
     mock_url: LocalUrl
     # Live calls stop once they have cost this much. Doesn't apply to the mock.
     run_spend_cap_usd: Decimal = Field(default=Decimal("1.50"), ge=0)
+    # "record" saves each new answer and reuses saved ones. "replay" uses only saved ones.
+    recordings: Literal["record", "replay"] | None = None
     timeouts: Timeouts = Timeouts()
     retries: Retries = Retries()
     circuit_breaker: CircuitBreakerSettings = CircuitBreakerSettings()
     # Off by default, because a different model could give worse answers.
     fallback_model: str | None = Field(default=None, min_length=1)
     tenants: dict[TenantName, Tenant] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def recordings_come_from_the_requested_model(self) -> Self:
+        if self.recordings == "record" and self.fallback_model is not None:
+            raise ValueError("turn off fallback_model while recording")
+        return self
 
     @model_validator(mode="after")
     def each_key_belongs_to_one_tenant(self) -> Self:

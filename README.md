@@ -59,6 +59,22 @@ added up across all tenants since it started. Calls already running can go sligh
 call whose cost is unknown counts as $0.01. Set a credit limit on the OpenRouter key as well.
 Run a single gateway process, because each process would have its own cap.
 
+### Record and replay
+
+Repeat an experiment without paying for it twice. Set `recordings` in `config/gateway.yaml`:
+
+- `record`: reuse a saved answer if there is one, otherwise call the provider and save it.
+- `replay`: use only saved answers. A missing one is an error, never a live call.
+
+A recording matches only if the request is exactly the same, byte for byte. To save several
+answers to the same request, number them:
+
+```python
+client.chat.completions.create(..., extra_headers={"X-Cheapskate-Sample": "1"})
+```
+
+Recordings are saved in `recordings/`, which git ignores because answers can be private.
+
 ### Checks
 
 ```sh

@@ -9,6 +9,11 @@ mock_url: http://127.0.0.1:9100/v1
 # Restarting the gateway resets the total.
 run_spend_cap_usd: "1.50"
 
+# null, "record" or "replay". Answers are saved in recordings/, which git ignores.
+#   record: reuse a saved answer if there is one, otherwise call the provider and save it.
+#   replay: use only saved answers. A missing one is an error, never a live call.
+recordings: null
+
 timeouts:
   connect_seconds: 5
   idle_seconds: 60 # The longest silence allowed while waiting for data.

@@ -33,6 +33,17 @@ def test_committed_config_uses_the_free_mock_and_a_cap() -> None:
     assert "demo" in settings.tenants
     assert settings.upstream == "mock"
     assert settings.run_spend_cap_usd == Decimal("1.50")
+    assert settings.recordings is None
+
+
+def test_recording_a_fallback_answer_is_not_allowed(tmp_path: Path) -> None:
+    text = f"""
+recordings: record
+fallback_model: other/model
+tenants: {{a: {{key_hashes: ['{HASH_A}']}}}}
+"""
+    with pytest.raises(ValidationError, match="turn off fallback_model"):
+        load_settings(write(tmp_path, text))
 
 
 def test_mock_and_a_cap_are_the_defaults(tmp_path: Path) -> None:
