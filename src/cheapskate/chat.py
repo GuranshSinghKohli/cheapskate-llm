@@ -12,8 +12,10 @@ from cheapskate.auth import authenticate
 from cheapskate.config import Settings
 from cheapskate.disconnect import cancel_on_disconnect
 from cheapskate.errors import GatewayError
+from cheapskate.request_log import PendingRecord, RequestLog
 from cheapskate.resilience import ResilientCaller
 from cheapskate.upstream import ForwardedStream, open_stream, send
+from cheapskate.usage import read_usage
 
 router = APIRouter()
 
@@ -26,6 +28,7 @@ class Gateway:
     tenants: dict[str, str]  # key hash -> tenant name
     http: httpx.AsyncClient
     caller: ResilientCaller
+    request_log: RequestLog
 
 
 @dataclass(frozen=True)
@@ -40,7 +43,7 @@ def read_request(body: bytes) -> ChatRequest:
     """Check only what the gateway relies on. The provider checks everything else."""
     try:
         request = json.loads(body)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise GatewayError(
             400, "The request body is not valid JSON.", type="invalid_request_error"
         ) from exc
@@ -59,17 +62,32 @@ def read_request(body: bytes) -> ChatRequest:
 @router.post("/v1/chat/completions")
 async def chat_completions(request: Request) -> Response:
     gateway: Gateway = request.app.state.gateway
-    authenticate(request.headers.get("authorization"), gateway.tenants)
+    tenant = authenticate(request.headers.get("authorization"), gateway.tenants)
     body = await request.body()
     chat = read_request(body)
+    record = gateway.request_log.start(tenant, chat.model, upstream="mock")
+    try:
+        return await answer(gateway, request, chat, body, record)
+    except GatewayError as error:
+        record.finish(error.code or error.type)
+        raise
+    except Exception:
+        record.finish("internal_error")
+        raise
+
+
+async def answer(
+    gateway: Gateway, request: Request, chat: ChatRequest, body: bytes, record: PendingRecord
+) -> Response:
     deadline = asyncio.get_running_loop().time() + gateway.settings.timeouts.total_seconds
     if chat.stream:
         start_stream = partial(open_stream, gateway.http)
         upstream = await cancel_on_disconnect(
             request, gateway.caller.call(start_stream, chat.model, body, deadline)
         )
-        return ForwardedStream(upstream, deadline)
+        return ForwardedStream(upstream, deadline, on_finish=record.finish)
     response = await cancel_on_disconnect(
         request, gateway.caller.call(partial(send, gateway.http), chat.model, body, deadline)
     )
+    record.finish("ok", read_usage(response.content))
     return Response(response.content, media_type=response.headers.get("content-type"))

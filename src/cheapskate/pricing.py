@@ -32,19 +32,18 @@ def load_prices(path: Path) -> PriceList:
     return PriceList.model_validate(yaml.safe_load(path.read_text()))
 
 
-def cost_of(usage: Usage, model_sent: str, prices: PriceList) -> Decimal | None:
+def cost_of(usage: Usage, prices: PriceList) -> Decimal | None:
     """Prefer the provider's own figure, then the price list. Return None if unsure."""
     if usage.reported_cost is not None:
         return usage.reported_cost
     if usage.tokens_in is None or usage.tokens_out is None:
-        logger.warning("Cost unknown: the provider reported no token usage for %r", model_sent)
+        logger.warning("Cost unknown: the provider reported no token usage for %r", usage.model)
         return None
     # The model that answered decides the price. If its name isn't listed, don't assume
     # that it costs the same as the model we asked for.
-    model = usage.model or model_sent
-    price = prices.models.get(model)
+    price = prices.models.get(usage.model or "")
     if price is None:
-        logger.warning("Cost unknown: no price for %r in version %s", model, prices.version)
+        logger.warning("Cost unknown: no price for %r in version %s", usage.model, prices.version)
         return None
     return cost_from_price(usage.tokens_in, usage.tokens_out, usage.cached_tokens or 0, price)
 

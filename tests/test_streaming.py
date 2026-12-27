@@ -150,7 +150,9 @@ def test_provider_connection_is_closed_without_relying_on_garbage_collection() -
         async with httpx.AsyncClient(base_url="http://mock/v1", transport=transport) as client:
             upstream = await open_stream(client, STREAM_BODY)
             # Keeping this variable stops the garbage collector from cleaning up for us.
-            response = ForwardedStream(upstream, asyncio.get_running_loop().time() + 60)
+            response = ForwardedStream(
+                upstream, asyncio.get_running_loop().time() + 60, on_finish=lambda *_: None
+            )
             await response({"type": "http"}, receive, send)
             return upstream.response.is_closed
 

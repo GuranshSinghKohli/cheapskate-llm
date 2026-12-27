@@ -22,28 +22,28 @@ COMMITTED_PRICES = Path(__file__).parent.parent / "config" / "prices.yaml"
 
 def test_cost_from_the_price_list() -> None:
     # 700 x $0.30 + 300 x $1.20 = 210 + 360 = 570, per million.
-    assert cost_of(Usage("full", 700, 300), "full", PRICES) == Decimal("0.00057")
+    assert cost_of(Usage("full", 700, 300), PRICES) == Decimal("0.00057")
 
 
 def test_cached_tokens_use_their_own_price() -> None:
     # 600 x $0.30 + 400 x $0.04 + 100 x $1.20 = 180 + 16 + 120 = 316, per million.
-    assert cost_of(Usage("full", 1000, 100, 400), "full", PRICES) == Decimal("0.000316")
+    assert cost_of(Usage("full", 1000, 100, 400), PRICES) == Decimal("0.000316")
 
 
 def test_provider_figure_wins_over_the_price_list() -> None:
     usage = Usage("full", 700, 300, reported_cost=Decimal("0.0099"))
 
-    assert cost_of(usage, "full", PRICES) == Decimal("0.0099")
+    assert cost_of(usage, PRICES) == Decimal("0.0099")
 
 
 def test_provider_figure_works_for_unlisted_models() -> None:
     usage = Usage("unlisted", reported_cost=Decimal("0.0099"))
 
-    assert cost_of(usage, "unlisted", PRICES) == Decimal("0.0099")
+    assert cost_of(usage, PRICES) == Decimal("0.0099")
 
 
 def test_small_costs_add_up_exactly() -> None:
-    cost = cost_of(Usage("full", 1, 0), "full", PRICES)
+    cost = cost_of(Usage("full", 1, 0), PRICES)
 
     assert cost is not None
     assert sum([cost] * 1_000_000) == Decimal("0.30")
@@ -55,16 +55,17 @@ def test_small_costs_add_up_exactly() -> None:
         (Usage("unlisted", 10, 5), "no price for 'unlisted' in version test-1"),
         (Usage("full-v2", 10, 5), "no price for 'full-v2'"),
         (Usage("full"), "no token usage"),
+        (Usage(None, 10, 5), "no price for None"),
         (Usage("no-cache-price", 10, 5, 3), "have no price"),
         (Usage("full", 10, 5, 11), "more cached tokens"),
     ],
-    ids=["unlisted", "similar name", "no usage", "no cached price", "impossible count"],
+    ids=["unlisted", "similar name", "no usage", "no model", "no cached price", "impossible count"],
 )
 def test_unknown_cost_is_null_with_a_warning(
     caplog: pytest.LogCaptureFixture, usage: Usage, warning: str
 ) -> None:
     with caplog.at_level(logging.WARNING):
-        assert cost_of(usage, "full", PRICES) is None
+        assert cost_of(usage, PRICES) is None
 
     assert warning in caplog.text
 

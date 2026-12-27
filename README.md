@@ -13,6 +13,7 @@ You need [uv](https://docs.astral.sh/uv/) and Docker.
 cp .env.example .env
 uv sync
 docker compose up -d --wait   # PostgreSQL on localhost:5434
+uv run alembic upgrade head   # Create the request log table
 ```
 
 Create your own gateway key. Put the key in `.env` and its hash in `config/gateway.yaml`:

@@ -4,8 +4,9 @@ can hide streaming and disconnect bugs."""
 import socket
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -18,9 +19,14 @@ from pydantic import HttpUrl
 from cheapskate.app import create_app as create_gateway
 from cheapskate.auth import generate_key, hash_key
 from cheapskate.config import CircuitBreakerSettings, Retries, Settings, Tenant, Timeouts
+from cheapskate.pricing import ModelPrice, PriceList
+from cheapskate.request_log import RecordStore, RequestRecord
 from mock_provider.app import create_app as create_mock
 
 FAST_RETRIES = Retries(max_retries=2, base_delay_seconds=0.01, max_delay_seconds=0.05)
+PRICES = PriceList(
+    version="test", models={"test/model": ModelPrice(input=Decimal(1), output=Decimal(2))}
+)
 # Tests share a gateway, so failures in one test must not pause calls in the next.
 BREAKER_OFF = CircuitBreakerSettings(failure_threshold=1_000_000)
 
@@ -82,6 +88,19 @@ def mock_provider(mock_server_url: str) -> MockProvider:
     return provider
 
 
+class MemoryStore:
+    """Stands in for PostgreSQL in tests that aren't about the database."""
+
+    def __init__(self) -> None:
+        self.records: list[RequestRecord] = []
+
+    async def write(self, records: Sequence[RequestRecord]) -> None:
+        self.records.extend(records)
+
+    async def close(self) -> None:
+        pass
+
+
 class GatewayServer:
     """A running gateway, plus a key that works on it."""
 
@@ -108,6 +127,7 @@ def run_gateway(
     retries: Retries = FAST_RETRIES,
     circuit_breaker: CircuitBreakerSettings = BREAKER_OFF,
     fallback_model: str | None = None,
+    store: RecordStore | None = None,
 ) -> Iterator[GatewayServer]:
     key = generate_key()
     settings = Settings(
@@ -118,7 +138,7 @@ def run_gateway(
         fallback_model=fallback_model,
         tenants={"demo": Tenant(key_hashes=[hash_key(key)])},
     )
-    with run_server(create_gateway(settings)) as url:
+    with run_server(create_gateway(settings, PRICES, store or MemoryStore())) as url:
         yield GatewayServer(url, key)
 
 

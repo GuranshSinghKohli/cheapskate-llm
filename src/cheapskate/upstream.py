@@ -3,7 +3,7 @@
 import asyncio
 import json
 import math
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -15,6 +15,7 @@ from starlette.types import Receive, Scope, Send
 from cheapskate.config import Timeouts
 from cheapskate.errors import GatewayError
 from cheapskate.resilience import total_timeout_error
+from cheapskate.usage import StreamUsageReader, Usage
 
 LIMITS = httpx.Limits(max_connections=1000, max_keepalive_connections=100)
 RETRYABLE_STATUSES = {408, 429, 500, 502, 503, 504}
@@ -86,22 +87,29 @@ async def open_stream(client: httpx.AsyncClient, body: bytes) -> UpstreamStream:
 
 
 class ForwardedStream(StreamingResponse):
-    """Passes a provider's stream to the client as it arrives."""
+    """Passes a provider's stream to the client as it arrives.
 
-    def __init__(self, upstream: UpstreamStream, deadline: float) -> None:
-        super().__init__(
-            forward(upstream, deadline),
-            media_type=upstream.response.headers.get("content-type"),
-        )
+    Calls `on_finish` exactly once, with how the stream ended and what it used.
+    """
+
+    def __init__(
+        self, upstream: UpstreamStream, deadline: float, on_finish: Callable[[str, Usage], None]
+    ) -> None:
+        super().__init__(self.forward(), media_type=upstream.response.headers.get("content-type"))
         self.upstream = upstream
         self.deadline = deadline
+        self.on_finish = on_finish
+        self.reader = StreamUsageReader()
+        self.status = "client_disconnected"  # Unless forward() gets to the end.
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
             # Starlette stops this call when the client disconnects. forward() enforces the
             # deadline, but it can't when it is stuck behind a client that stopped reading.
-            with anyio.move_on_at(self.deadline + SLOW_CLIENT_GRACE_SECONDS):
+            with anyio.move_on_at(self.deadline + SLOW_CLIENT_GRACE_SECONDS) as time_limit:
                 await super().__call__(scope, receive, send)
+            if time_limit.cancelled_caught:
+                self.status = "client_too_slow"
         finally:
             # If the client stopped reading, forward() is paused and can't clean up itself.
             # Python's garbage collector would usually close the connection for us, but
@@ -109,24 +117,32 @@ class ForwardedStream(StreamingResponse):
             # lets the close finish even though this request is being cancelled.
             with anyio.CancelScope(shield=True):
                 await self.upstream.response.aclose()
+            # A client may hang up as soon as it sees [DONE]. That's a success.
+            status = "ok" if self.reader.finished else self.status
+            self.on_finish(status, self.reader.usage)
 
-
-async def forward(upstream: UpstreamStream, deadline: float) -> AsyncIterator[bytes]:
-    yield upstream.first_chunk
-    try:
-        while True:
-            with clean_errors():
-                # The deadline matters even while data arrives: keep-alive comments
-                # could otherwise hold a dead stream open forever.
-                async with asyncio.timeout_at(deadline):
-                    chunk = await anext(upstream.other_chunks, None)
-            if chunk is None:
-                return
-            yield chunk
-    except TimeoutError:
-        yield error_event(total_timeout_error())
-    except GatewayError as error:
-        yield error_event(error)
+    async def forward(self) -> AsyncIterator[bytes]:
+        self.reader.feed(self.upstream.first_chunk)
+        yield self.upstream.first_chunk
+        try:
+            while True:
+                with clean_errors():
+                    # The deadline matters even while data arrives: keep-alive comments
+                    # could otherwise hold a dead stream open forever.
+                    async with asyncio.timeout_at(self.deadline):
+                        chunk = await anext(self.upstream.other_chunks, None)
+                if chunk is None:
+                    break
+                self.reader.feed(chunk)
+                yield chunk
+            self.status = "upstream_stream_error" if self.reader.failed else "ok"
+        except TimeoutError:
+            error = total_timeout_error()
+            self.status = str(error.code)
+            yield error_event(error)
+        except GatewayError as error:
+            self.status = str(error.code)
+            yield error_event(error)
 
 
 def error_event(error: GatewayError) -> bytes:
