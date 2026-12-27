@@ -36,6 +36,8 @@ class Behavior(BaseModel):
     completion_tokens: int = Field(default=5, ge=0)
     cached_tokens: int = Field(default=0, ge=0)
     include_usage: bool = True
+    # OpenRouter reports what it charged. None leaves it out.
+    reported_cost: float | None = Field(default=None, ge=0)
 
     # Fail before sending anything.
     error_status: int | None = Field(default=None, ge=400, le=599)
@@ -87,12 +89,15 @@ async def pause(request: Request, milliseconds: int) -> None:
 
 
 def usage(behavior: Behavior) -> dict[str, Any]:
-    return {
+    body: dict[str, Any] = {
         "prompt_tokens": behavior.prompt_tokens,
         "completion_tokens": behavior.completion_tokens,
         "total_tokens": behavior.prompt_tokens + behavior.completion_tokens,
         "prompt_tokens_details": {"cached_tokens": behavior.cached_tokens},
     }
+    if behavior.reported_cost is not None:
+        body["cost"] = behavior.reported_cost
+    return body
 
 
 def completion(model: str, behavior: Behavior) -> dict[str, Any]:

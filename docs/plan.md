@@ -16,6 +16,13 @@ These replace the original plan where they differ.
 | Spending cap | $1.50 across all tenants, from gateway start to stop. Restarting resets it. Originally per app. |
 | Request log | One extra column, `upstream` (mock, openrouter or replay), so mock costs never mix with real spend. |
 | Config | A plan "app" is a "tenant". Strategy settings are added when each strategy is built. |
+| Cost | What OpenRouter reports it charged; otherwise the price file; otherwise null. |
+
+**Open issue for week 3:** OpenRouter's price depends on which provider serves the request.
+On Dec 27, 2026, DeepSeek V4.1 Flash cost $0.02 / $0.10 from one provider only (PrimaLabs),
+and up to $0.90 / $3.65 from others. The budget and the cascade savings below assume the
+lowest price. Before the baseline run, decide whether to pin the provider in the evaluation
+requests, or redo those estimates.
 
 ## Locked decisions
 

@@ -1,0 +1,20 @@
+# Dollars per million tokens. Change the version whenever a price changes.
+#
+# Used only when the provider doesn't report what it charged. OpenRouter normally does,
+# and its figure is more accurate: the price depends on which provider serves the request.
+
+version: "2026-12-27"
+
+models:
+  # Most providers on OpenRouter charged exactly this when checked.
+  meta/muse-glimmer-1.5:
+    input: "0.30"
+    cached_input: "0.04"
+    output: "1.20"
+
+  # The lowest listed price, from one provider (PrimaLabs). Others charged up to
+  # 0.90 for input and 3.65 for output when checked.
+  deepseek/deepseek-v4.1-flash-1214:
+    input: "0.02"
+    cached_input: "0.018"
+    output: "0.10"
