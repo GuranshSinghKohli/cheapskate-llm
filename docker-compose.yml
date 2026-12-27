@@ -1,0 +1,22 @@
+name: cheapskate
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: cheapskate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cheapskate}
+      POSTGRES_DB: cheapskate
+    ports:
+      # Reachable from this machine only. 5434 avoids clashing with other databases.
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cheapskate -d cheapskate"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres_data:
