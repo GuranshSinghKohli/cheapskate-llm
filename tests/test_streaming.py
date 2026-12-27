@@ -150,9 +150,9 @@ def test_provider_connection_is_closed_without_relying_on_garbage_collection() -
         async with httpx.AsyncClient(base_url="http://mock/v1", transport=transport) as client:
             upstream = await open_stream(client, STREAM_BODY)
             # Keeping this variable stops the garbage collector from cleaning up for us.
-            response = ForwardedStream(upstream)
+            response = ForwardedStream(upstream, asyncio.get_running_loop().time() + 60)
             await response({"type": "http"}, receive, send)
-            return upstream.is_closed
+            return upstream.response.is_closed
 
     assert asyncio.run(leave_while_the_gateway_is_stuck_sending())
 
@@ -175,7 +175,7 @@ def test_gateway_still_works_after_clients_leave(
 def test_failure_before_the_stream_starts_has_a_real_status(
     gateway: GatewayServer, mock_provider: MockProvider
 ) -> None:
-    mock_provider.script({"error_status": 503})
+    mock_provider.script(default={"error_status": 503})
 
     response = gateway.post(STREAM_BODY)
 

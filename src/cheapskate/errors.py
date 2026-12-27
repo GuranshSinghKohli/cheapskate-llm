@@ -16,8 +16,13 @@ class GatewayError(Exception):
         type: str,
         code: str | None = None,
         param: str | None = None,
+        retryable: bool = False,
+        retry_after: float | None = None,
     ) -> None:
         super().__init__(message)
+        self.retryable = retryable
+        self.retry_after = retry_after
+        self.client_may_retry = False
         self.status = status
         self.message = message
         self.type = type
@@ -34,9 +39,19 @@ class GatewayError(Exception):
             }
         }
 
+    def headers(self) -> dict[str, str]:
+        headers = {}
+        if self.retry_after is not None:
+            headers["Retry-After"] = f"{self.retry_after:g}"
+        if not self.client_may_retry:
+            # The OpenAI SDK obeys this. The gateway has already retried whatever was worth
+            # retrying, and 3 attempts here times 3 in the SDK would make 9 calls.
+            headers["x-should-retry"] = "false"
+        return headers
+
 
 def error_response(error: GatewayError) -> JSONResponse:
-    return JSONResponse(error.body(), status_code=error.status)
+    return JSONResponse(error.body(), status_code=error.status, headers=error.headers())
 
 
 async def handle_gateway_error(request: Request, exc: Exception) -> JSONResponse:

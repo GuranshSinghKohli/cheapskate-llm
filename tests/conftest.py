@@ -17,8 +17,10 @@ from pydantic import HttpUrl
 
 from cheapskate.app import create_app as create_gateway
 from cheapskate.auth import generate_key, hash_key
-from cheapskate.config import Settings, Tenant
+from cheapskate.config import Retries, Settings, Tenant, Timeouts
 from mock_provider.app import create_app as create_mock
+
+FAST_RETRIES = Retries(max_retries=2, base_delay_seconds=0.01, max_delay_seconds=0.05)
 
 
 def wait_until(condition: Callable[[], bool], timeout: float = 5.0) -> None:
@@ -98,10 +100,17 @@ class GatewayServer:
 
 
 @contextmanager
-def run_gateway(upstream_url: str) -> Iterator[GatewayServer]:
+def run_gateway(
+    upstream_url: str,
+    timeouts: Timeouts = Timeouts(),  # noqa: B008 - settings can't be modified
+    retries: Retries = FAST_RETRIES,
+) -> Iterator[GatewayServer]:
     key = generate_key()
     settings = Settings(
-        mock_url=HttpUrl(upstream_url), tenants={"demo": Tenant(key_hashes=[hash_key(key)])}
+        mock_url=HttpUrl(upstream_url),
+        timeouts=timeouts,
+        retries=retries,
+        tenants={"demo": Tenant(key_hashes=[hash_key(key)])},
     )
     with run_server(create_gateway(settings)) as url:
         yield GatewayServer(url, key)

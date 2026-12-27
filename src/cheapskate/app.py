@@ -22,8 +22,10 @@ def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # One shared client keeps connections open, so requests skip the setup cost.
-        async with create_client(str(settings.mock_url)) as http:
-            app.state.gateway = Gateway(tenants=tenants_by_key_hash(settings), http=http)
+        async with create_client(str(settings.mock_url), settings.timeouts) as http:
+            app.state.gateway = Gateway(
+                settings=settings, tenants=tenants_by_key_hash(settings), http=http
+            )
             yield
 
     app = FastAPI(title="Cheapskate", lifespan=lifespan, docs_url=None, redoc_url=None)

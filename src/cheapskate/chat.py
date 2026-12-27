@@ -1,5 +1,6 @@
 """POST /v1/chat/completions"""
 
+import asyncio
 import json
 from dataclasses import dataclass
 
@@ -7,8 +8,10 @@ import httpx
 from fastapi import APIRouter, Request, Response
 
 from cheapskate.auth import authenticate
+from cheapskate.config import Settings
 from cheapskate.disconnect import cancel_on_disconnect
 from cheapskate.errors import GatewayError
+from cheapskate.resilience import call_with_retries
 from cheapskate.upstream import ForwardedStream, open_stream, send
 
 router = APIRouter()
@@ -18,7 +21,8 @@ router = APIRouter()
 class Gateway:
     """What a request needs. Created once at startup and shared by every request."""
 
-    tenants: dict[str, str]
+    settings: Settings
+    tenants: dict[str, str]  # key hash -> tenant name
     http: httpx.AsyncClient
 
 
@@ -47,8 +51,14 @@ async def chat_completions(request: Request) -> Response:
     gateway: Gateway = request.app.state.gateway
     authenticate(request.headers.get("authorization"), gateway.tenants)
     body = await request.body()
+    retries = gateway.settings.retries
+    deadline = asyncio.get_running_loop().time() + gateway.settings.timeouts.total_seconds
     if wants_stream(body):
-        upstream = await cancel_on_disconnect(request, open_stream(gateway.http, body))
-        return ForwardedStream(upstream)
-    response = await cancel_on_disconnect(request, send(gateway.http, body))
+        upstream = await cancel_on_disconnect(
+            request, call_with_retries(lambda: open_stream(gateway.http, body), retries, deadline)
+        )
+        return ForwardedStream(upstream, deadline)
+    response = await cancel_on_disconnect(
+        request, call_with_retries(lambda: send(gateway.http, body), retries, deadline)
+    )
     return Response(response.content, media_type=response.headers.get("content-type"))

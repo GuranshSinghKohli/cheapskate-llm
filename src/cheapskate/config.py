@@ -42,8 +42,24 @@ class Tenant(StrictModel):
     key_hashes: list[KeyHash] = Field(min_length=1)
 
 
+class Timeouts(StrictModel):
+    connect_seconds: float = Field(default=5, gt=0)
+    # The longest silence allowed while waiting for data.
+    idle_seconds: float = Field(default=60, gt=0)
+    # The whole request, including retries and streaming.
+    total_seconds: float = Field(default=300, gt=0)
+
+
+class Retries(StrictModel):
+    max_retries: int = Field(default=2, ge=0, le=5)
+    base_delay_seconds: float = Field(default=0.5, ge=0)
+    max_delay_seconds: float = Field(default=8, ge=0)
+
+
 class Settings(StrictModel):
     mock_url: LocalUrl
+    timeouts: Timeouts = Timeouts()
+    retries: Retries = Retries()
     tenants: dict[TenantName, Tenant] = Field(min_length=1)
 
     @model_validator(mode="after")

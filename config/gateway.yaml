@@ -4,6 +4,16 @@
 # Where requests go. Only the local mock provider is supported so far.
 mock_url: http://127.0.0.1:9100/v1
 
+timeouts:
+  connect_seconds: 5
+  idle_seconds: 60 # The longest silence allowed while waiting for data.
+  total_seconds: 300 # The whole request, including retries and streaming.
+
+retries:
+  max_retries: 2
+  base_delay_seconds: 0.5 # Doubles after each retry, with random jitter.
+  max_delay_seconds: 8
+
 tenants:
   demo:
     # A list, so a new key can be added before the old one is removed.
