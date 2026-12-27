@@ -92,6 +92,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "uvicorn" },
@@ -99,7 +100,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "mypy" },
     { name = "openai" },
     { name = "pytest" },
@@ -110,6 +110,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.168.5" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pyyaml", specifier = ">=6.0.5" },
     { name = "uvicorn", specifier = ">=0.58.0" },
@@ -117,7 +118,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.29.0" },
     { name = "mypy" },
     { name = "openai", specifier = ">=3.76.1" },
     { name = "pytest" },

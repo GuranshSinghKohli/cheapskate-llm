@@ -1,6 +1,9 @@
 # Gateway settings. Never put a real key in this file, only its hash.
 # Create a key and its hash with: uv run python scripts/new_key.py
 
+# Where requests go. Only the local mock provider is supported so far.
+mock_url: http://127.0.0.1:9100/v1
+
 tenants:
   demo:
     # A list, so a new key can be added before the old one is removed.

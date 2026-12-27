@@ -9,11 +9,16 @@ from contextlib import contextmanager
 from typing import Any
 
 import httpx
+import openai
 import pytest
 import uvicorn
 from fastapi import FastAPI
+from pydantic import HttpUrl
 
-from mock_provider.app import create_app
+from cheapskate.app import create_app as create_gateway
+from cheapskate.auth import generate_key, hash_key
+from cheapskate.config import Settings, Tenant
+from mock_provider.app import create_app as create_mock
 
 
 def wait_until(condition: Callable[[], bool], timeout: float = 5.0) -> None:
@@ -62,7 +67,7 @@ class MockProvider:
 
 @pytest.fixture(scope="session")
 def mock_server_url() -> Iterator[str]:
-    with run_server(create_app()) as url:
+    with run_server(create_mock()) as url:
         yield url
 
 
@@ -71,3 +76,38 @@ def mock_provider(mock_server_url: str) -> MockProvider:
     provider = MockProvider(mock_server_url)
     provider.script()  # Reset anything the previous test left behind.
     return provider
+
+
+class GatewayServer:
+    """A running gateway, plus a key that works on it."""
+
+    def __init__(self, url: str, key: str) -> None:
+        self.url = url
+        self.base_url = f"{url}/v1"
+        self.key = key
+
+    def sdk(self) -> openai.OpenAI:
+        return openai.OpenAI(base_url=self.base_url, api_key=self.key, max_retries=0)
+
+    def post(self, body: bytes, key: str | None = None) -> httpx.Response:
+        return httpx.post(
+            f"{self.base_url}/chat/completions",
+            content=body,
+            headers={"Authorization": f"Bearer {key or self.key}"},
+        )
+
+
+@contextmanager
+def run_gateway(upstream_url: str) -> Iterator[GatewayServer]:
+    key = generate_key()
+    settings = Settings(
+        mock_url=HttpUrl(upstream_url), tenants={"demo": Tenant(key_hashes=[hash_key(key)])}
+    )
+    with run_server(create_gateway(settings)) as url:
+        yield GatewayServer(url, key)
+
+
+@pytest.fixture(scope="session")
+def gateway(mock_server_url: str) -> Iterator[GatewayServer]:
+    with run_gateway(f"{mock_server_url}/v1") as server:
+        yield server

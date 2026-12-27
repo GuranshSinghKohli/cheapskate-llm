@@ -4,11 +4,29 @@ from pathlib import Path
 from typing import Annotated, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    StringConstraints,
+    model_validator,
+)
 
 # Tenant names become folder names for recordings, so allow only safe characters.
 TenantName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]*$")]
 KeyHash = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+def must_be_local(url: HttpUrl) -> HttpUrl:
+    """The mock is free. Anything beyond this machine might not be."""
+    if url.host not in ("127.0.0.1", "localhost"):
+        raise ValueError("the mock provider must run on this machine")
+    return url
+
+
+LocalUrl = Annotated[HttpUrl, AfterValidator(must_be_local)]
 
 
 class StrictModel(BaseModel):
@@ -25,6 +43,7 @@ class Tenant(StrictModel):
 
 
 class Settings(StrictModel):
+    mock_url: LocalUrl
     tenants: dict[TenantName, Tenant] = Field(min_length=1)
 
     @model_validator(mode="after")

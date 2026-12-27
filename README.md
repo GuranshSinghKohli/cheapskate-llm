@@ -3,7 +3,7 @@
 An OpenAI-compatible LLM gateway that cuts token costs. Each cost-saving strategy
 stays off until an evaluation shows it doesn't hurt answer quality.
 
-**Status:** week 1, in progress. The gateway isn't usable yet. See [the plan](docs/plan.md).
+**Status:** week 1, in progress. Requests go only to a local mock provider so far. See [the plan](docs/plan.md).
 
 ## Development
 
@@ -27,7 +27,21 @@ Run the mock provider, a fake OpenRouter that costs nothing:
 uv run uvicorn mock_provider.app:app --port 9100
 ```
 
-Tell it how to behave. This makes the next request fail and slows down the rest:
+In a second terminal, run the gateway:
+
+```sh
+uv run uvicorn cheapskate.app:from_config --factory --port 8000
+```
+
+Any OpenAI client works with it. Only the URL and key change:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="<your gateway key>")
+```
+
+Tell the mock how to behave. This makes the next request fail and slows down the rest:
 
 ```sh
 curl -X PUT localhost:9100/mock/script -H 'Content-Type: application/json' \

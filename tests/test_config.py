@@ -8,11 +8,12 @@ from cheapskate.config import load_settings
 HASH_A = "a" * 64
 HASH_B = "b" * 64
 REPO_ROOT = Path(__file__).parent.parent
+MOCK_URL = "mock_url: http://127.0.0.1:9100/v1\n"
 
 
 def write(tmp_path: Path, text: str) -> Path:
     path = tmp_path / "gateway.yaml"
-    path.write_text(text)
+    path.write_text(text and MOCK_URL + text)
     return path
 
 
@@ -50,6 +51,17 @@ def test_two_tenants_cannot_share_a_key(tmp_path: Path) -> None:
 
     with pytest.raises(ValidationError, match="share a key"):
         load_settings(write(tmp_path, text))
+
+
+@pytest.mark.parametrize(
+    "url", ["https://openrouter.ai/api/v1", "http://127.0.0.1.example.com/v1", "not a url"]
+)
+def test_upstream_must_be_on_this_machine(tmp_path: Path, url: str) -> None:
+    path = tmp_path / "gateway.yaml"
+    path.write_text(f"mock_url: {url}\ntenants: {{demo: {{key_hashes: ['{HASH_A}']}}}}\n")
+
+    with pytest.raises(ValidationError, match="mock_url"):
+        load_settings(path)
 
 
 def test_real_key_pasted_by_mistake_is_rejected_without_being_shown(tmp_path: Path) -> None:

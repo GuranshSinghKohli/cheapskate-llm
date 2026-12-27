@@ -6,6 +6,7 @@ import httpx
 import openai
 import pytest
 from fastapi import FastAPI, Request
+from pydantic import HttpUrl
 
 from cheapskate.auth import authenticate, generate_key, hash_key, tenants_by_key_hash
 from cheapskate.config import Settings, Tenant
@@ -20,10 +21,11 @@ BOB_NEW_KEY = generate_key()
 @pytest.fixture(scope="module")
 def url() -> Iterator[str]:
     settings = Settings(
+        mock_url=HttpUrl("http://127.0.0.1:9100/v1"),
         tenants={
             "alice": Tenant(key_hashes=[hash_key(ALICE_KEY)]),
             "bob": Tenant(key_hashes=[hash_key(BOB_OLD_KEY), hash_key(BOB_NEW_KEY)]),
-        }
+        },
     )
     tenants = tenants_by_key_hash(settings)
     app = FastAPI()
