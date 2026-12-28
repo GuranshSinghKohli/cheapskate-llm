@@ -3,6 +3,7 @@
 Run it with: uv run uvicorn cheapskate.app:from_config --factory --port 8000
 """
 
+import gc
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -69,6 +70,10 @@ def create_app(
                 request_log=request_log,
                 recordings_folder=recordings_folder,
             )
+            # Python's garbage collector pauses every request while it scans all objects.
+            # Most were loaded at startup and are never freed, so tell it to skip those.
+            gc.collect()
+            gc.freeze()
             yield
 
     app = FastAPI(title="Cheapskate", lifespan=lifespan, docs_url=None, redoc_url=None)

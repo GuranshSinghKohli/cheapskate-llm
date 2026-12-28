@@ -3,7 +3,44 @@
 An OpenAI-compatible LLM gateway that cuts token costs. Each cost-saving strategy
 stays off until an evaluation shows it doesn't hurt answer quality.
 
-**Status:** week 1, in progress. Requests go to a free local mock provider unless you turn on live calls. See [the plan](docs/plan.md).
+**Status:** week 1 is done: a reliable pass-through gateway, with no cost-saving strategies yet.
+It has been tested only against a local mock provider, not yet with live OpenRouter calls.
+See [the plan](docs/plan.md).
+
+## What it does
+
+- Works with the official OpenAI SDK. Only the URL and key change.
+- Streams answers as they arrive, and cancels the provider call if the client leaves.
+- Handles failures with timeouts, limited retries, a circuit breaker and an optional fallback model.
+- Logs tokens, cost, latency and status to PostgreSQL, but never prompts, answers or keys.
+- Stops live calls at a spending cap.
+- Records answers to disk and replays them for free.
+
+## Overhead
+
+How much time the gateway adds to a request, in milliseconds. The target was a p99 under 5 ms.
+
+| Scenario | p50 | p95 | p99 | Target |
+| --- | --- | --- | --- | --- |
+| One request at a time | 2.5 | 3.2–3.3 | 3.9–4.1 | Met |
+| Streaming, time to first data | 2.4 | 3.3–3.4 | 4.0–4.6 | Met |
+| 20 users, provider takes 200 ms | 4.2–4.6 | 9.0–11.1 | 12.0–34.2 | **Missed** |
+| Burst: 20 requests at the same instant | 27.6–44.3 | 65.2–219.8 | 86.3–1583.2 | **Missed** |
+
+**The target is met for one request at a time, but not under concurrent load.** The gateway is a
+single Python process, so simultaneous requests wait for each other.
+
+Each range covers three runs in a row, with 2,000 pairs of requests per scenario in each run. A
+pair is the same request sent straight to the mock and through the gateway, and the overhead is
+the difference. Request logging was on. Measured on December 27, 2026 on a laptop (Intel
+i7-9750H, Python 3.12) that was also running the mock, the database, the benchmark and other
+apps. The third run was the slowest, and the machine was heavily loaded by the end of it.
+
+Measure it yourself, with PostgreSQL running:
+
+```sh
+uv run python -m scripts.benchmark
+```
 
 ## Development
 
