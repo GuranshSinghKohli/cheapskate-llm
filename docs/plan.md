@@ -6,23 +6,32 @@ Cheapskate is an OpenAI-compatible gateway that cuts LLM cost and only switches 
 strategy after a test shows quality holds. The build runs six weeks plus one buffer week,
 at 10–15 hours a week.
 
-## Week 1 decisions (Dec 26, 2026)
+## Week 1 decisions (Dec 26–28, 2026)
 
 These replace the original plan where they differ.
 
 | Topic | Decision |
 | --- | --- |
-| Recordings | Files on disk, git-ignored and separated by upstream and tenant. Matched on the exact request bytes. The fallback model must be off while recording. Originally a PostgreSQL table. |
+| Recordings | Files on disk, git-ignored and separated by upstream and tenant. One per provider call, not per client request, and matched on the exact bytes sent to the provider. This lets the cascade reuse the baseline's answers, and stops a new strategy from getting back an answer made without it. Originally a PostgreSQL table. |
 | Spending cap | $1.50 across all tenants, from gateway start to stop. Restarting resets it. A call with an unknown cost counts as $0.01 towards the cap, but stays null in the log. Originally per app. |
-| Request log | One extra column, `upstream` (mock, openrouter or replay), so mock costs never mix with real spend. |
+| Request log | Extra columns: `upstream` (mock, openrouter or replay), so mock costs never mix with real spend; `provider`, because prices depend on it; and `reasoning tokens`. Still one row per client request, with tokens and costs added up over all its calls. |
 | Config | A plan "app" is a "tenant". Strategy settings are added when each strategy is built. |
-| Cost | What OpenRouter reports it charged; otherwise the price file; otherwise null. |
+| Cost | What OpenRouter reports it charged; otherwise the price file; otherwise null. If a request makes several calls and any cost is unknown, the total is null. Rejected calls cost zero. |
 
 **Open issue for week 3:** OpenRouter's price depends on which provider serves the request.
 On Dec 27, 2026, DeepSeek V4.1 Flash cost $0.02 / $0.10 from one provider only (PrimaLabs),
 and up to $0.90 / $3.65 from others. The budget and the cascade savings below assume the
 lowest price. Before the baseline run, decide whether to pin the provider in the evaluation
 requests, or redo those estimates.
+
+**Open issue for week 3:** Muse Glimmer 1.5 always reasons. OpenRouter's model list on
+Dec 28, 2026 says its lowest setting is "low", not off, and the default is "medium". The budget
+below allows for no reasoning. An average of about 320 extra tokens per strong call would use
+up the whole $6. Use "low", and measure it in the 50-call test before the baseline. DeepSeek
+V4.1 Flash can turn reasoning off, but its default is "high", so set it on every request.
+
+**Open issue for week 5:** when the cascade replays one call and pays for another, the logged
+cost includes both. Decide then how to report what was really spent.
 
 ## Locked decisions
 
@@ -167,7 +176,7 @@ separated by tenant and expire. Recordings are files on disk; the rest are Postg
 
 | Store | Key fields |
 | --- | --- |
-| requests | id, tenant, time, model requested, model used, upstream, tokens in, tokens out, cached tokens, cost, latency, strategies fired, status |
+| requests | id, tenant, time, model requested, model used, provider, upstream, tokens in, tokens out, cached tokens, reasoning tokens, cost, latency, strategies fired, status |
 | semantic_cache | id, tenant, scope hash, embedding (384 dimensions), guard features, answer, expiry |
 | recordings (files) | request hash, sample number, response, usage, provider, recorded at |
 | trials | id, strategy, settings, split, commit, time, quality, cost |

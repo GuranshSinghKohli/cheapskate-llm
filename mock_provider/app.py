@@ -35,6 +35,7 @@ class Behavior(BaseModel):
     prompt_tokens: int = Field(default=10, ge=0)
     completion_tokens: int = Field(default=5, ge=0)
     cached_tokens: int = Field(default=0, ge=0)
+    reasoning_tokens: int = Field(default=0, ge=0)
     include_usage: bool = True
     # OpenRouter reports what it charged. None leaves it out.
     reported_cost: float | None = Field(default=None, ge=0)
@@ -96,6 +97,7 @@ def usage(behavior: Behavior) -> dict[str, Any]:
         "completion_tokens": behavior.completion_tokens,
         "total_tokens": behavior.prompt_tokens + behavior.completion_tokens,
         "prompt_tokens_details": {"cached_tokens": behavior.cached_tokens},
+        "completion_tokens_details": {"reasoning_tokens": behavior.reasoning_tokens},
     }
     if behavior.reported_cost is not None:
         body["cost"] = behavior.reported_cost
@@ -107,6 +109,7 @@ def completion(model: str, behavior: Behavior) -> dict[str, Any]:
     body: dict[str, Any] = {
         "id": "gen-mock",
         "object": "chat.completion",
+        "provider": "Mock",
         "created": int(time.time()),
         "model": model,
         "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
@@ -125,6 +128,7 @@ def chunk(model: str, content: str, finish_reason: str | None = None) -> dict[st
     return {
         "id": "gen-mock",
         "object": "chat.completion.chunk",
+        "provider": "Mock",
         "created": int(time.time()),
         "model": model,
         "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],

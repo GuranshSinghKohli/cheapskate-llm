@@ -1,70 +1,11 @@
-"""Handles failed provider calls: limited retries, then an optional fallback model."""
+"""Retries failed provider calls, within limits."""
 
 import asyncio
-import json
 import random
 from collections.abc import Awaitable, Callable
-from decimal import Decimal
 
-from cheapskate.circuit_breaker import CircuitBreaker, CircuitOpenError
-from cheapskate.config import Retries, Settings
-from cheapskate.errors import GatewayError
-from cheapskate.spending import Charge, SpendingCap
-
-
-class ResilientCaller:
-    """Makes provider calls. Shared by every request, so they share circuits and the cap."""
-
-    def __init__(self, settings: Settings, cap: SpendingCap) -> None:
-        self.retries = settings.retries
-        self.fallback_model = settings.fallback_model
-        self.breaker = CircuitBreaker(settings.circuit_breaker)
-        self.cap = cap
-
-    async def call[T](
-        self, call: Callable[[bytes], Awaitable[T]], model: str, body: bytes, deadline: float
-    ) -> tuple[T, Charge]:
-        """Try the requested model, then the fallback if there is one.
-
-        The caller must settle the charge once it knows what the answer cost.
-        """
-        try:
-            return await self.call_model(call, model, body, deadline)
-        except GatewayError as error:
-            # Don't bother with errors like 400: another model wouldn't fix the request.
-            fallback_could_help = error.retryable or isinstance(error, CircuitOpenError)
-            fallback = self.fallback_model
-            if fallback is None or fallback == model or not fallback_could_help:
-                raise
-            try:
-                fallback_body = replace_model(body, fallback)
-                return await self.call_model(call, fallback, fallback_body, deadline)
-            except GatewayError:
-                # Report the problem with the model the client actually asked for.
-                raise error from None
-
-    async def call_model[T](
-        self, call: Callable[[bytes], Awaitable[T]], model: str, body: bytes, deadline: float
-    ) -> tuple[T, Charge]:
-        async def attempt() -> tuple[T, Charge]:
-            # Every provider call passes through here, including retries and fallbacks.
-            # Check outside the breaker: hitting the cap says nothing about the model.
-            self.cap.check()
-            with self.breaker.watch(model):
-                charge = self.cap.start_charge()
-                try:
-                    return await call(body), charge
-                except GatewayError as error:
-                    if not error.may_be_charged:
-                        charge.settle(Decimal(0))
-                    raise
-
-        return await call_with_retries(attempt, self.retries, deadline)
-
-
-def replace_model(body: bytes, model: str) -> bytes:
-    """The only case where the gateway changes a request."""
-    return json.dumps({**json.loads(body), "model": model}).encode()
+from cheapskate.config import Retries
+from cheapskate.errors import GatewayError, total_timeout_error
 
 
 def backoff_seconds(retry_number: int, retries: Retries) -> float:
@@ -106,12 +47,3 @@ async def call_with_retries[T](
                 retry_number += 1
     except TimeoutError as exc:
         raise total_timeout_error() from exc
-
-
-def total_timeout_error() -> GatewayError:
-    return GatewayError(
-        504,
-        "The request took longer than the gateway allows.",
-        type="upstream_error",
-        code="request_timeout",
-    )

@@ -13,7 +13,6 @@ import pytest
 from cheapskate import request_log
 from cheapskate.config import Timeouts
 from cheapskate.request_log import RequestLog, RequestRecord, clean_name
-from cheapskate.usage import Usage
 from tests.conftest import (
     GatewayServer,
     MemoryStore,
@@ -79,14 +78,14 @@ def test_provider_reported_cost_is_used(
 
 
 @pytest.mark.parametrize(
-    ("behavior", "body", "status"),
+    ("behavior", "body", "status", "cost"),
     [
-        ({"error_status": 400}, BODY, "400"),
-        ({"error_status": 503}, STREAM_BODY, "503"),
-        ({"delay_ms": 10_000}, BODY, "request_timeout"),
-        ({"stream_failure": "drop"}, STREAM_BODY, "upstream_connection_lost"),
-        ({"stream_failure": "stall"}, STREAM_BODY, "upstream_timeout"),
-        ({"stream_failure": "error_event"}, STREAM_BODY, "upstream_stream_error"),
+        ({"error_status": 400}, BODY, "400", 0),
+        ({"error_status": 503}, STREAM_BODY, "503", 0),
+        ({"delay_ms": 10_000}, BODY, "request_timeout", None),
+        ({"stream_failure": "drop"}, STREAM_BODY, "upstream_connection_lost", None),
+        ({"stream_failure": "stall"}, STREAM_BODY, "upstream_timeout", None),
+        ({"stream_failure": "error_event"}, STREAM_BODY, "upstream_stream_error", None),
     ],
     ids=["400", "503", "timeout", "dropped stream", "silent stream", "error event"],
 )
@@ -97,6 +96,7 @@ def test_records_failures(
     behavior: dict[str, Any],
     body: bytes,
     status: str,
+    cost: int | None,
 ) -> None:
     mock_provider.script(default=behavior)
 
@@ -104,7 +104,8 @@ def test_records_failures(
 
     record = only_record(store)
     assert record.status == status
-    assert record.cost_usd is None
+    # Rejected calls are free. The others may have been charged, so we don't know.
+    assert record.cost_usd == cost
 
 
 def test_records_a_client_that_leaves_mid_stream(
@@ -217,7 +218,7 @@ def test_queued_records_are_saved_at_shutdown() -> None:
     async def run() -> None:
         async with RequestLog(store) as log:
             for _ in range(1200):
-                log.start("demo", "test/model", "mock").finish("ok", Usage("test/model", 1, 1))
+                log.start("demo", "test/model", "mock").finish("ok")
 
     asyncio.run(run())
 

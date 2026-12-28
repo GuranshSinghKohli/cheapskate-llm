@@ -52,6 +52,15 @@ class GatewayError(Exception):
         return headers
 
 
+def total_timeout_error() -> GatewayError:
+    return GatewayError(
+        504,
+        "The request took longer than the gateway allows.",
+        type="upstream_error",
+        code="request_timeout",
+    )
+
+
 def error_response(error: GatewayError) -> JSONResponse:
     return JSONResponse(error.body(), status_code=error.status, headers=error.headers())
 

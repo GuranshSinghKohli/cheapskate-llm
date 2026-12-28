@@ -14,8 +14,9 @@ BEHAVIOR = {
     "completion_tokens": 20,
     "cached_tokens": 40,
     "reported_cost": 0.000123,
+    "reasoning_tokens": 15,
 }
-EXPECTED = Usage("test/model", 100, 20, 40, Decimal("0.000123"))
+EXPECTED = Usage("test/model", 100, 20, 40, Decimal("0.000123"), 15, "Mock")
 
 
 def read_stream(stream: bytes, chunk_size: int) -> Usage:

@@ -14,8 +14,7 @@ from pydantic import SecretStr
 from starlette.types import Receive, Scope, Send
 
 from cheapskate.config import Timeouts
-from cheapskate.errors import GatewayError
-from cheapskate.resilience import total_timeout_error
+from cheapskate.errors import GatewayError, total_timeout_error
 from cheapskate.usage import StreamUsageReader, Usage, as_dict, is_error
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"

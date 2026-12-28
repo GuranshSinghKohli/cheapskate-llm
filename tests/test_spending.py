@@ -7,6 +7,7 @@ import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -16,7 +17,9 @@ from pydantic import HttpUrl
 from cheapskate.app import create_app
 from cheapskate.config import CircuitBreakerSettings, Retries, Settings, Tenant, Timeouts
 from cheapskate.errors import GatewayError
-from cheapskate.resilience import ResilientCaller
+from cheapskate.model_calls import CallContext, ModelCaller
+from cheapskate.recordings import saved_answer
+from cheapskate.request_log import RequestLog
 from cheapskate.spending import SpendingCap
 from tests.conftest import (
     OPENROUTER_KEY,
@@ -115,7 +118,8 @@ def test_calls_with_an_unknown_cost_count_but_rejected_calls_do_not(
         wait_until(lambda: len(store.records) == 1)
         second = gateway.post(BODY)
 
-    assert store.records[0].cost_usd is None  # The guess never reaches the log.
+    # The guess never reaches the log. A rejected call is known to be free.
+    assert store.records[0].cost_usd == (None if counts else 0)
     if counts:
         assert_blocked(second)
     else:
@@ -178,19 +182,21 @@ def test_reaching_the_cap_does_not_close_an_open_circuit() -> None:
         }
     )
     cap = SpendingCap(Decimal(1))
-    caller = ResilientCaller(settings, cap)
+    caller = ModelCaller(settings, PRICES, cap, httpx.AsyncClient(), Path())
 
-    async def broken(body: bytes) -> None:
+    async def broken(body: bytes) -> httpx.Response:
         raise GatewayError(503, "down", type="upstream_error", retryable=True)
 
     async def run() -> None:
         deadline = asyncio.get_running_loop().time() + 5
+        record = RequestLog(MemoryStore()).start("demo", "m", "openrouter")
+        context = CallContext("demo", 0, deadline, record)
         with pytest.raises(GatewayError, match="down"):
-            await caller.call(broken, "m", BODY, deadline)
+            await caller.call(broken, saved_answer, "m", BODY, context)
         await asyncio.sleep(0.02)  # The next call would be the trial.
         cap.spent = Decimal(1)
         with pytest.raises(GatewayError, match="spending cap"):
-            await caller.call(broken, "m", BODY, deadline)
+            await caller.call(broken, saved_answer, "m", BODY, context)
 
     asyncio.run(run())
 

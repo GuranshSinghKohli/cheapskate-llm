@@ -17,9 +17,9 @@ from cheapskate.chat import Gateway, router
 from cheapskate.config import Secrets, Settings, load_settings
 from cheapskate.db import DatabaseStore, create_engine, database_url
 from cheapskate.errors import install_error_handlers
+from cheapskate.model_calls import ModelCaller
 from cheapskate.pricing import PriceList, load_prices
 from cheapskate.request_log import RecordStore, RequestLog
-from cheapskate.resilience import ResilientCaller
 from cheapskate.spending import SpendingCap
 from cheapskate.upstream import OPENROUTER_URL, create_client
 
@@ -63,12 +63,9 @@ def create_app(
         ):
             app.state.gateway = Gateway(
                 settings=settings,
-                prices=prices,
                 tenants=tenants_by_key_hash(settings),
-                http=http,
-                caller=ResilientCaller(settings, cap),
+                caller=ModelCaller(settings, prices, cap, http, recordings_folder),
                 request_log=request_log,
-                recordings_folder=recordings_folder,
             )
             # Python's garbage collector pauses every request while it scans all objects.
             # Most were loaded at startup and are never freed, so tell it to skip those.

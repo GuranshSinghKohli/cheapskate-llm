@@ -1,7 +1,7 @@
 """Reads the model name, token counts and cost from a provider's answer."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any
 
@@ -15,6 +15,19 @@ class Usage:
     tokens_out: int | None = None
     cached_tokens: int | None = None
     reported_cost: Decimal | None = None
+    reasoning_tokens: int | None = None  # Part of tokens_out. Not every provider says.
+    provider: str | None = None  # The company that ran the model, for example "Chutes".
+
+    def plus(self, later: "Usage") -> "Usage":
+        """Add up two calls. The later one gave the final answer, so keep its model."""
+        return Usage(
+            model=later.model or self.model,
+            provider=later.provider or self.provider,
+            tokens_in=add(self.tokens_in, later.tokens_in),
+            tokens_out=add(self.tokens_out, later.tokens_out),
+            cached_tokens=add(self.cached_tokens, later.cached_tokens),
+            reasoning_tokens=add(self.reasoning_tokens, later.reasoning_tokens),
+        )
 
 
 def read_usage(answer: bytes) -> Usage:
@@ -31,12 +44,14 @@ def read_usage(answer: bytes) -> Usage:
     data = as_dict(data)
     usage = as_dict(data.get("usage"))
     details = as_dict(usage.get("prompt_tokens_details"))
-    model = data.get("model")
+    output_details = as_dict(usage.get("completion_tokens_details"))
     return Usage(
-        model=model if isinstance(model, str) and model else None,
+        model=as_name(data.get("model")),
+        provider=as_name(data.get("provider")),
         tokens_in=as_count(usage.get("prompt_tokens")),
         tokens_out=as_count(usage.get("completion_tokens")),
         cached_tokens=as_count(details.get("cached_tokens")),
+        reasoning_tokens=as_count(output_details.get("reasoning_tokens")),
         reported_cost=as_cost(usage.get("cost")),
     )
 
@@ -67,7 +82,8 @@ class StreamUsageReader:
             if self.usage.model is None or b'"usage"' in line:
                 found = read_usage(line.removeprefix(b"data:"))
                 if self.usage.model is None or found.tokens_out is not None:
-                    self.usage = found
+                    provider = found.provider or self.usage.provider
+                    self.usage = replace(found, provider=provider)
 
 
 def is_error(event: bytes) -> bool:
@@ -79,6 +95,17 @@ def is_error(event: bytes) -> bool:
 
 def as_dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
+
+
+def as_name(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def add(first: int | None, second: int | None) -> int | None:
+    """None means unknown, so it only stays None if neither call told us."""
+    if first is None or second is None:
+        return second if first is None else first
+    return first + second
 
 
 def as_count(value: Any) -> int | None:

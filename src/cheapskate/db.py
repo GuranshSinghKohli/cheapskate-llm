@@ -42,6 +42,8 @@ requests = Table(
     Column("latency_ms", Double, nullable=False),
     Column("strategies", ARRAY(Text), nullable=False),
     Column("status", Text, nullable=False),
+    Column("provider", Text),
+    Column("reasoning_tokens", BigInteger),
     Index("ix_requests_tenant_created_at", "tenant", "created_at"),
 )
 

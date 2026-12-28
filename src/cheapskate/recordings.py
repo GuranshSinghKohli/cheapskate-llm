@@ -1,5 +1,8 @@
 """Saves answers to disk and replays them, so an experiment can be repeated for free.
 
+Recordings belong to single model calls, not to whole client requests. A request that makes
+two calls has two recordings, and each can be reused by any other request that needs it.
+
 Each answer is stored at <folder>/<upstream>/<tenant>/<request hash>/<sample>.json. The mock
 and OpenRouter have separate folders, so a fake answer can't pass for a real one.
 """
@@ -13,12 +16,13 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 from pydantic import ValidationError
 
 from cheapskate.config import StrictModel
 from cheapskate.errors import GatewayError
 from cheapskate.upstream import UpstreamStream
-from cheapskate.usage import StreamUsageReader, Usage, read_usage
+from cheapskate.usage import Usage
 
 logger = logging.getLogger(__name__)
 
@@ -30,12 +34,31 @@ class Recording(StrictModel):
     content_type: str
     body: str
 
-    def usage(self, stream: bool) -> Usage:
-        if not stream:
-            return read_usage(self.body.encode())
-        reader = StreamUsageReader()
-        reader.feed(self.body.encode())
-        return reader.usage
+
+def saved_answer(recording: Recording) -> httpx.Response:
+    """Turn a recording back into what the provider sent."""
+    headers = {"content-type": recording.content_type}
+    return httpx.Response(200, headers=headers, content=recording.body.encode())
+
+
+def saved_stream(recording: Recording) -> UpstreamStream:
+    """A recorded stream arrives all at once, without its original delays."""
+
+    async def nothing_more() -> AsyncIterator[bytes]:
+        return
+        yield b""  # Never reached. It makes this function a generator.
+
+    return UpstreamStream(saved_answer(recording), recording.body.encode(), nothing_more())
+
+
+def missing_recording_error(sample: int) -> GatewayError:
+    return GatewayError(
+        404,
+        f"There is no recording of this request (sample {sample}), and the gateway "
+        "never calls the provider in replay mode.",
+        type="invalid_request_error",
+        code="recording_not_found",
+    )
 
 
 def read_sample(header: str | None) -> int:

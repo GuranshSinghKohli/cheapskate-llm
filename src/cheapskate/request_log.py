@@ -14,6 +14,7 @@ from decimal import Decimal
 from typing import Protocol, Self
 from uuid import UUID, uuid4
 
+from cheapskate.spending import Charge, SpendingCap
 from cheapskate.usage import Usage
 
 logger = logging.getLogger(__name__)
@@ -33,10 +34,12 @@ class RequestRecord:
     created_at: datetime
     model_requested: str
     model_used: str | None
+    provider: str | None
     upstream: str
     tokens_in: int | None
     tokens_out: int | None
     cached_tokens: int | None
+    reasoning_tokens: int | None
     cost_usd: Decimal | None
     latency_ms: float
     status: str
@@ -100,7 +103,10 @@ class RequestLog:
 
 
 class PendingRecord:
-    """A request in progress. Call finish() once, however the request ends."""
+    """A request in progress. Call finish() once, however the request ends.
+
+    It may take several model calls, so tokens and costs are added up as they happen.
+    """
 
     def __init__(self, log: RequestLog, tenant: str, model: str, upstream: str) -> None:
         self.log = log
@@ -109,10 +115,39 @@ class PendingRecord:
         self.upstream = upstream
         self.created_at = datetime.now(UTC)
         self.started = time.perf_counter()
+        self.usage = Usage()
+        self.charges: list[Charge] = []
+        self.called_provider = False
+        self.replayed = False
 
-    def finish(self, status: str, usage: Usage | None = None, cost: Decimal | None = None) -> None:
+    def add_call(self, cap: SpendingCap) -> Charge:
+        """Note a call to the provider, just before it is made."""
+        self.called_provider = True
+        return self.add_charge(cap)
+
+    def add_replay(self) -> Charge:
+        """Note a recorded answer. We log its original cost, but it isn't spent again."""
+        self.replayed = True
+        return self.add_charge(SpendingCap(None))
+
+    def add_charge(self, cap: SpendingCap) -> Charge:
+        charge = cap.start_charge()
+        self.charges.append(charge)
+        return charge
+
+    def add_usage(self, usage: Usage) -> None:
+        self.usage = self.usage.plus(usage)
+
+    def total_cost(self) -> Decimal | None:
+        """Zero if nothing was charged. None if any call's cost is unknown."""
+        costs = [charge.cost for charge in self.charges]
+        known = [cost for cost in costs if cost is not None]
+        return sum(known, Decimal(0)) if len(known) == len(costs) else None
+
+    def finish(self, status: str) -> None:
         latency_ms = (time.perf_counter() - self.started) * 1000
-        usage = usage or Usage()
+        usage = self.usage
+        only_replayed = self.replayed and not self.called_provider
         try:
             self.log.add(
                 RequestRecord(
@@ -121,11 +156,13 @@ class PendingRecord:
                     created_at=self.created_at,
                     model_requested=clean_name(self.model),
                     model_used=clean_name(usage.model) if usage.model else None,
-                    upstream=self.upstream,
+                    provider=clean_name(usage.provider) if usage.provider else None,
+                    upstream="replay" if only_replayed else self.upstream,
                     tokens_in=usage.tokens_in,
                     tokens_out=usage.tokens_out,
                     cached_tokens=usage.cached_tokens,
-                    cost_usd=cost,
+                    reasoning_tokens=usage.reasoning_tokens,
+                    cost_usd=self.total_cost(),
                     latency_ms=latency_ms,
                     status=status,
                 )

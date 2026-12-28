@@ -104,7 +104,8 @@ Repeat an experiment without paying for it twice. Set `recordings` in `config/ga
 - `record`: reuse a saved answer if there is one, otherwise call the provider and save it.
 - `replay`: use only saved answers. A missing one is an error, never a live call.
 
-A recording matches only if the request is exactly the same, byte for byte. To save several
+Each call to a model is recorded separately. A recording matches only if the request sent to the
+provider is exactly the same, byte for byte. To save several
 answers to the same request, number them:
 
 ```python

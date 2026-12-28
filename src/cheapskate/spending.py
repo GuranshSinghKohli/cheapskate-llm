@@ -42,11 +42,11 @@ class Charge:
 
     def __init__(self, cap: SpendingCap) -> None:
         self.cap = cap
-        self.amount = UNKNOWN_COST
-        cap.spent += self.amount
+        self.cost: Decimal | None = None  # Unknown so far.
+        cap.spent += UNKNOWN_COST
 
     def settle(self, cost: Decimal | None) -> None:
-        """Replace the guess with the real cost, if we know it."""
+        """Replace the guess with the real cost, if we know it. Call this once."""
         if cost is not None:
-            self.cap.spent += cost - self.amount
-            self.amount = cost
+            self.cap.spent += cost - UNKNOWN_COST
+            self.cost = cost

@@ -57,7 +57,12 @@ def test_requests_are_saved(
     test_url: URL, mock_server_url: str, mock_provider: MockProvider
 ) -> None:
     mock_provider.script(
-        {"prompt_tokens": 7, "completion_tokens": 3, "reported_cost": 0.000000123456789},
+        {
+            "prompt_tokens": 7,
+            "completion_tokens": 3,
+            "reasoning_tokens": 2,
+            "reported_cost": 0.000000123456789,
+        },
         {"error_status": 400},
     )
     store = DatabaseStore(create_engine(test_url))
@@ -75,9 +80,10 @@ def test_requests_are_saved(
     assert (ok["tokens_in"], ok["tokens_out"], ok["cached_tokens"]) == (7, 3, 0)
     assert ok["cost_usd"] == Decimal("0.000000123456789")
     assert ok["strategies"] == []
+    assert (ok["provider"], ok["reasoning_tokens"]) == ("Mock", 2)
     assert rows["400"]["model_requested"] == "badname?"
     assert rows["400"]["model_used"] is None
-    assert rows["400"]["cost_usd"] is None
+    assert rows["400"]["cost_usd"] == 0  # A rejected call is free.
 
 
 def test_migrations_match_the_code(alembic_config: Config) -> None:
@@ -106,6 +112,8 @@ def test_there_is_nowhere_to_store_private_text(test_url: URL) -> None:
         "latency_ms",
         "strategies",
         "status",
+        "provider",
+        "reasoning_tokens",
     }
 
 

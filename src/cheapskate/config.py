@@ -89,12 +89,6 @@ class Settings(StrictModel):
     tenants: dict[TenantName, Tenant] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def recordings_come_from_the_requested_model(self) -> Self:
-        if self.recordings == "record" and self.fallback_model is not None:
-            raise ValueError("turn off fallback_model while recording")
-        return self
-
-    @model_validator(mode="after")
     def each_key_belongs_to_one_tenant(self) -> Self:
         owners: dict[str, str] = {}
         for name, tenant in self.tenants.items():
