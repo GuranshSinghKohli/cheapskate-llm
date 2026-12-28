@@ -4,7 +4,8 @@ An OpenAI-compatible LLM gateway that cuts token costs. Each cost-saving strateg
 stays off until an evaluation shows it doesn't hurt answer quality.
 
 **Status:** week 1 is done: a reliable pass-through gateway, with no cost-saving strategies yet.
-It has been tested only against a local mock provider, not yet with live OpenRouter calls.
+All automated tests use a local mock provider. A manual check on December 27, 2026 also made two
+live OpenRouter calls, one normal and one streaming, and both worked.
 See [the plan](docs/plan.md).
 
 ## What it does
