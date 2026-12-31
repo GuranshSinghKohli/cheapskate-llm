@@ -212,6 +212,7 @@ def pick_code(rows: list[Row], dev: int, test: int) -> list[Item]:
             messages=ask(CODE_PROMPT.format(code=by_id[id]["prompt"].strip())),
             expected={
                 "function": by_id[id]["entry_point"],
+                "prompt": by_id[id]["prompt"],
                 "tests": by_id[id]["test"],
                 "solution": by_id[id]["prompt"] + by_id[id]["canonical_solution"],
             },

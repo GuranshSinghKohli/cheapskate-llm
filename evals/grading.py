@@ -13,9 +13,12 @@ from decimal import Decimal
 from pydantic import JsonValue
 
 from evals.items import Item
+from evals.sandbox import passes_tests
 
 # A minus sign counts only at the start of a number, so "10-18" is 10 and 18, not -18.
 NUMBER = re.compile(r"(?:(?<![\w)])-)?(?:[0-9]{1,3}(?:,[0-9]{3})+(?![0-9])|[0-9]+)(?:\.[0-9]+)?")
+# A block that is never closed runs to the end of the text.
+CODE_BLOCK = re.compile(r"```[a-z]*[ \t]*\n(.*?)(?:```|\Z)", re.DOTALL | re.IGNORECASE)
 ANSWER_LABEL = re.compile(r"answer[\s*_]*:", re.IGNORECASE)
 
 
@@ -95,7 +98,28 @@ def token_f1(given: list[str], right: list[str]) -> float:
     return 2 * shared / (len(given) + len(right)) if shared else 0.0
 
 
+def grade_code(text: str, expected: JsonValue) -> Grade:
+    """Run the question's unit tests. All of them must pass."""
+    assert isinstance(expected, dict)  # noqa: S101 - narrows the type for mypy
+    function = str(expected["function"])
+    # Run the question's own code first. It has imports and helper functions that a model may
+    # reasonably leave out of its answer.
+    sources = [str(expected["prompt"]), find_code(text, function), str(expected["tests"])]
+    right = passes_tests(sources, function)
+    return Grade(float(right), exact=right)
+
+
+def find_code(text: str, function: str) -> str:
+    """The last code block that defines the function, or the whole text if there are none."""
+    blocks: list[str] = CODE_BLOCK.findall(text)
+    if not blocks:
+        return text
+    defines_it = re.compile(rf"^(?:async )?def {re.escape(function)}\b", re.MULTILINE)
+    return next((block for block in reversed(blocks) if defines_it.search(block)), blocks[-1])
+
+
 GRADERS: dict[str, Callable[[str, JsonValue], Grade]] = {
     "maths": grade_maths,
     "short_qa": grade_short_qa,
+    "code": grade_code,
 }

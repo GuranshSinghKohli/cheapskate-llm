@@ -124,6 +124,9 @@ uv run python -m evals.public_data
 
 This picks the same 720 questions every time and checks them against `evals/public_items.csv`.
 
+Code written by models runs in throwaway Docker containers with no network, a read-only disk, and
+limits on memory and time.
+
 ### Checks
 
 ```sh
