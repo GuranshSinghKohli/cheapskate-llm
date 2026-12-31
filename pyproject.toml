@@ -3,6 +3,7 @@ name = "cheapskate-llm"
 version = "0.1.0"
 description = "An OpenAI-compatible LLM gateway that cuts token costs without hurting answer quality."
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
@@ -23,6 +24,7 @@ dependencies = [
 dev = [
     "mypy",
     "openai>=3.76.1",
+    "pyarrow>=27.0.0",
     "pytest",
     "ruff",
     "types-pyyaml>=6.0.12.20261226",
@@ -49,7 +51,11 @@ select = ["E", "F", "I", "B", "UP", "ASYNC", "S"]
 
 [tool.mypy]
 strict = true
-files = ["src", "mock_provider", "scripts", "tests"]
+files = ["src", "mock_provider", "scripts", "evals", "tests"]
+
+[[tool.mypy.overrides]]
+module = "pyarrow.*"
+ignore_missing_imports = true  # It has no type hints.
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

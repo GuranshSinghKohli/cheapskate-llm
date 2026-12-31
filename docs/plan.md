@@ -33,6 +33,19 @@ V4.1 Flash can turn reasoning off, but its default is "high", so set it on every
 **Open issue for week 5:** when the cascade replays one call and pays for another, the logged
 cost includes both. Decide then how to report what was really spent.
 
+## Week 2 decisions (Dec 29, 2026)
+
+| Topic | Decision |
+| --- | --- |
+| Short answers | Scored by token F1, with exact match also reported. Fixed before any results. |
+| Public questions | Not committed. A script downloads fixed versions of the datasets, and the repo keeps a list of question IDs and checksums. |
+| Short QA split | 150 from SQuAD (38 dev, 112 test) and 150 from HotpotQA (37 dev, 113 test). |
+| Leaks between dev and test | One SQuAD question per passage, and each article only in dev or only in test. No article appears in two HotpotQA questions. |
+| Cache pairs | Paraphrases are drafted without API calls, then all checked by hand. Near-misses also include different questions about the same passage. HotpotQA is left out, because its prompts are longer than the 512 tokens bge-small can read. |
+
+**Known limit:** the models may have seen these public questions in training. That can raise
+scores, so report differences between strategies, not the scores as a measure of the models.
+
 ## Locked decisions
 
 | Decision | Choice |
@@ -93,7 +106,7 @@ The suite has 1,200 graded items: 300 for tuning and 900 held out for the final 
 | Task | Source | Dev | Test | Grading |
 | --- | --- | --- | --- | --- |
 | Maths | GSM8K | 75 | 225 | Final number matches |
-| Short QA | SQuAD, HotpotQA | 75 | 225 | Exact match or token F1 |
+| Short QA | SQuAD, HotpotQA | 75 | 225 | Token F1; exact match also reported |
 | Extraction | Synthetic invoices and emails | 60 | 180 | Field-by-field JSON match |
 | Long chats | Synthetic | 60 | 180 | Answer depends on an early message |
 | Code | HumanEval | 30 | 90 | Unit tests in a sandbox |
@@ -228,7 +241,7 @@ Checkpoint, January 24: if the baseline isn't finished, drop compression and pre
 - [ ] Create an OpenRouter key with a $6 credit limit
 - [ ] Create the repo with secret scanning in CI
 - [ ] Check that Docker, PostgreSQL with pgvector, and Redis run locally
-- [ ] Check the licence of each public dataset
+- [x] Check the licence of each public dataset: GSM8K and HumanEval are MIT, SQuAD and HotpotQA are CC BY-SA 4.0
 
 Thresholds, the confidence signal and token limits stay open on purpose, because the dev
 results decide them.

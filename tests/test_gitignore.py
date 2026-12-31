@@ -19,11 +19,15 @@ def is_ignored(path: str) -> bool:
     return result.returncode == 0
 
 
-@pytest.mark.parametrize("path", [".env", ".env.local", "recordings/demo/abc/0.json"])
+@pytest.mark.parametrize(
+    "path", [".env", ".env.local", "recordings/demo/abc/0.json", "evals/data/public.jsonl"]
+)
 def test_private_files_are_ignored(path: str) -> None:
     assert is_ignored(path)
 
 
-@pytest.mark.parametrize("path", [".env.example", "src/cheapskate/recordings.py"])
+@pytest.mark.parametrize(
+    "path", [".env.example", "src/cheapskate/recordings.py", "evals/public_items.csv"]
+)
 def test_shared_files_are_not_ignored(path: str) -> None:
     assert not is_ignored(path)

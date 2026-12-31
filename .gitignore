@@ -6,6 +6,9 @@
 # Recorded model responses
 /recordings/
 
+# Copies of public datasets
+/evals/data/
+
 # Python
 .venv/
 __pycache__/

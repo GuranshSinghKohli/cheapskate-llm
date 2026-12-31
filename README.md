@@ -114,6 +114,16 @@ client.chat.completions.create(..., extra_headers={"X-Cheapskate-Sample": "1"})
 
 Recordings are saved in `recordings/`, which git ignores because answers can be private.
 
+### Evaluation questions
+
+Download the public questions, about 30 MB:
+
+```sh
+uv run python -m evals.public_data
+```
+
+This picks the same 720 questions every time and checks them against `evals/public_items.csv`.
+
 ### Checks
 
 ```sh
@@ -122,3 +132,16 @@ uv run ruff format --check .
 uv run mypy
 uv run pytest
 ```
+
+## Licence
+
+The code is under the [MIT licence](LICENSE).
+
+The evaluation uses four public datasets, which are downloaded and not included here:
+
+| Dataset | Licence |
+| --- | --- |
+| [GSM8K](https://huggingface.co/datasets/openai/gsm8k) | MIT |
+| [HumanEval](https://huggingface.co/datasets/openai/openai_humaneval) | MIT |
+| [SQuAD](https://huggingface.co/datasets/rajpurkar/squad) | CC BY-SA 4.0 |
+| [HotpotQA](https://huggingface.co/datasets/hotpotqa/hotpot_qa) | CC BY-SA 4.0 |
