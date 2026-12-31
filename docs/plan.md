@@ -38,6 +38,8 @@ cost includes both. Decide then how to report what was really spent.
 | Topic | Decision |
 | --- | --- |
 | Short answers | Scored by token F1, with exact match also reported. Fixed before any results. |
+| Maths answers | The number after the last "Answer:", or the last number if there is no such label. Two numbers, such as "5 or 6", are wrong. |
+| Cut-off and failed answers | An answer cut off by the token limit scores 0. A failed call is never graded: it must be tried again. |
 | Public questions | Not committed. A script downloads fixed versions of the datasets, and the repo keeps a list of question IDs and checksums. |
 | Short QA split | 150 from SQuAD (38 dev, 112 test) and 150 from HotpotQA (37 dev, 113 test). |
 | Leaks between dev and test | One SQuAD question per passage, and each article only in dev or only in test. No article appears in two HotpotQA questions. |
