@@ -7,10 +7,8 @@ The questions go in evals/data/, which git ignores. Git keeps only evals/public_
 a list of their IDs and checksums.
 """
 
-import argparse
 import hashlib
 import os
-import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,23 +17,12 @@ from typing import Any
 import httpx
 import pyarrow.parquet as pq
 
-from evals.items import (
-    Item,
-    Message,
-    Split,
-    manifest_rows,
-    read_manifest,
-    write_items,
-    write_manifest,
-)
+from evals.items import SEED, Item, Split, ask, build_from_command_line, split_of
 
 FOLDER = Path(__file__).parent
 DOWNLOADS = FOLDER / "data" / "downloads"
 ITEMS_PATH = FOLDER / "data" / "public.jsonl"
 MANIFEST_PATH = FOLDER / "public_items.csv"
-
-# Changing this picks different questions.
-SEED = "cheapskate-1"
 
 type Row = dict[str, Any]
 
@@ -123,14 +110,6 @@ def shuffled(names: Iterable[str]) -> list[str]:
     whatever order the names came in.
     """
     return sorted(names, key=lambda name: sha256_of(f"{SEED}:{name}".encode()))
-
-
-def split_of(position: int, dev: int) -> Split:
-    return "dev" if position < dev else "test"
-
-
-def ask(prompt: str) -> list[Message]:
-    return [Message(role="user", content=prompt)]
 
 
 def pick_maths(rows: list[Row], dev: int, test: int) -> list[Item]:
@@ -234,18 +213,5 @@ def pick_all() -> list[Item]:
     return sorted(items, key=lambda item: item.id)
 
 
-def main(update: bool) -> None:
-    items = pick_all()
-    if update:
-        write_manifest(MANIFEST_PATH, items)
-    elif read_manifest(MANIFEST_PATH) != manifest_rows(items):
-        sys.exit("The questions have changed. If you meant to change them, use --update.")
-    write_items(ITEMS_PATH, items)
-    dev = sum(item.split == "dev" for item in items)
-    print(f"{len(items)} questions: {dev} dev, {len(items) - dev} test -> {ITEMS_PATH}")
-
-
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Build the public part of the suite.")
-    parser.add_argument("--update", action="store_true", help="accept changed questions")
-    main(parser.parse_args().update)
+    build_from_command_line(pick_all, ITEMS_PATH, MANIFEST_PATH)

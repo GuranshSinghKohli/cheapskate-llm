@@ -124,6 +124,12 @@ uv run python -m evals.public_data
 
 This picks the same 720 questions every time and checks them against `evals/public_items.csv`.
 
+Make the 240 invented invoices and emails, which test data extraction:
+
+```sh
+uv run python -m evals.extraction
+```
+
 Code written by models runs in throwaway Docker containers with no network, a read-only disk, and
 limits on memory and time.
 

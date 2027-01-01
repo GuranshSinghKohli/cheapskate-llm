@@ -41,6 +41,8 @@ cost includes both. Decide then how to report what was really spent.
 | Maths answers | The number after the last "Answer:", or the last number if there is no such label. Two numbers, such as "5 or 6", are wrong. |
 | Cut-off and failed answers | An answer cut off by the token limit scores 0. A failed call is never graded: it must be tried again. |
 | Code answers | Pass only if every unit test passes, in a Docker container with no network, a read-only disk, 256 MB of memory and 10 seconds. The question's own imports and helpers are supplied. If Docker fails, the answer isn't graded. |
+| Extraction answers | The share of JSON fields that are right, with all fields right also reported. Invented fields count as wrong, and the list of invoice lines counts as one field. Capitals and extra spaces are ignored, but numbers written as text are wrong. |
+| Extraction documents | 120 invoices and 120 emails, made by a script and not by a model. Dev and test share no companies, customers or products. |
 | Public questions | Not committed. A script downloads fixed versions of the datasets, and the repo keeps a list of question IDs and checksums. |
 | Short QA split | 150 from SQuAD (38 dev, 112 test) and 150 from HotpotQA (37 dev, 113 test). |
 | Leaks between dev and test | One SQuAD question per passage, and each article only in dev or only in test. No article appears in two HotpotQA questions. |

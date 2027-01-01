@@ -7,8 +7,7 @@ from typing import Any
 import httpx
 import pytest
 
-from evals import public_data
-from evals.items import Item, read_items, read_manifest, write_items, write_manifest
+from evals.items import Item, build, read_items, read_manifest, write_items, write_manifest
 from evals.public_data import (
     MANIFEST_PATH,
     Source,
@@ -146,20 +145,16 @@ def test_the_committed_list_has_the_planned_questions() -> None:
     }
 
 
-def test_changed_questions_are_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(public_data, "MANIFEST_PATH", tmp_path / "items.csv")
-    monkeypatch.setattr(public_data, "ITEMS_PATH", tmp_path / "items.jsonl")
+def test_changed_questions_are_refused(tmp_path: Path) -> None:
+    items_path, manifest_path = tmp_path / "items.jsonl", tmp_path / "items.csv"
     items = pick_maths(MATHS_ROWS, dev=2, test=2)
-    monkeypatch.setattr(public_data, "pick_all", lambda: items)
-    public_data.main(update=True)
-    public_data.main(update=False)  # Nothing changed, so this is fine.
+    build(items, items_path, manifest_path, update=True)
+    build(items, items_path, manifest_path, update=False)  # Nothing changed, so this is fine.
 
-    changed = items[0].model_copy(update={"expected": "7"})
-    monkeypatch.setattr(public_data, "pick_all", lambda: [changed, *items[1:]])
-
+    changed = [items[0].model_copy(update={"expected": "7"}), *items[1:]]
     with pytest.raises(SystemExit, match="have changed"):
-        public_data.main(update=False)
-    assert read_items(tmp_path / "items.jsonl") == items
+        build(changed, items_path, manifest_path, update=False)
+    assert read_items(items_path) == items
 
 
 def test_downloads_are_checked_and_kept(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

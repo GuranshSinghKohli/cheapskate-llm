@@ -3,6 +3,7 @@
 The rules were fixed before any model was tested, so they can't favour a strategy.
 """
 
+import json
 import re
 import unicodedata
 from collections import Counter
@@ -118,8 +119,43 @@ def find_code(text: str, function: str) -> str:
     return next((block for block in reversed(blocks) if defines_it.search(block)), blocks[-1])
 
 
+def grade_extraction(text: str, expected: JsonValue) -> Grade:
+    """The share of fields that are right. A missing or invented field counts as wrong."""
+    assert isinstance(expected, dict)  # noqa: S101 - narrows the type for mypy
+    given = find_json(text)
+    if given is None:
+        return WRONG
+    right = sum(key in given and same(given[key], expected[key]) for key in expected)
+    fields = len(expected.keys() | given.keys())
+    return Grade(right / fields, exact=right == fields)
+
+
+def find_json(text: str) -> dict[str, JsonValue] | None:
+    """The object in the last code block, or in the text if there are no code blocks."""
+    blocks: list[str] = CODE_BLOCK.findall(text)
+    source = blocks[-1] if blocks else text[text.find("{") : text.rfind("}") + 1]
+    try:
+        found = json.loads(source)
+    except (ValueError, RecursionError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def same(given: JsonValue, right: JsonValue) -> bool:
+    """Ignores capitals and extra spaces, and 5 equals 5.0. But "5" is text, not a number."""
+    if isinstance(given, str) and isinstance(right, str):
+        return given.casefold().split() == right.casefold().split()
+    if isinstance(given, list) and isinstance(right, list):
+        return len(given) == len(right) and all(map(same, given, right))
+    if isinstance(given, dict) and isinstance(right, dict):
+        return given.keys() == right.keys() and all(same(given[key], right[key]) for key in right)
+    # Python thinks True equals 1.
+    return isinstance(given, bool) == isinstance(right, bool) and given == right
+
+
 GRADERS: dict[str, Callable[[str, JsonValue], Grade]] = {
     "maths": grade_maths,
     "short_qa": grade_short_qa,
     "code": grade_code,
+    "extraction": grade_extraction,
 }
